@@ -6,7 +6,6 @@ namespace Ichiloto\Editor\Database;
 
 use Ichiloto\Editor\Dialogue\DialogueLineSpeaker;
 use Ichiloto\Editor\Inspector\InputControlType;
-use Ichiloto\Engine\Messaging\Dialogue\Presentation\DialogueContext;
 
 /**
  * One editable field on a Database record.
@@ -138,7 +137,7 @@ final readonly class RecordField
      */
     public static function emotion(DialogueLineSpeaker $speaker): self
     {
-        return new self('emotion', 'Emotion', removeWhenEmpty: true, displayDefault: DialogueContext::DEFAULT_EMOTION, dialogueSpeaker: $speaker);
+        return new self('emotion', 'Emotion', removeWhenEmpty: true, dialogueSpeaker: $speaker);
     }
 
     /**

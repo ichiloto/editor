@@ -27,11 +27,18 @@ PHP);
     openDatabaseCategory($editor, 'skits');
     $fields = callEditorMethod($editor, 'getDatabaseSettingsFields');
     $emotion = array_search('beat0Emotion', array_column($fields, 'field'), true);
-    expect($fields[$emotion]['options'])->toBe(['Neutral', 'Angry'])->and($fields[$emotion]['value'])->toBe('Neutral')
+    expect($fields[$emotion]['options'])->toBe(['', 'Neutral', 'Angry'])->and($fields[$emotion]['value'])->toBe('')
         ->and(array_column($fields, 'label'))->toContain('Beat 2 Emotion Warning');
+    expect(callEditorMethod($editor, 'describeFieldChoice', $fields[$emotion]))->toBe('Default (Neutral)');
     setEditorProperty($editor, 'databaseSelectedSettingIndex', $emotion);
+    $readBeat = static fn(): array => getEditorProperty($editor, 'workspace')->getRecordDatabase('skits')->getRecordByIndex(0)?->get('beats')[0];
     callEditorMethod($editor, 'adjustDatabaseOptionField', 1);
-    expect(getEditorProperty($editor, 'workspace')->getRecordDatabase('skits')->getRecordByIndex(0)?->get('beats')[0]['emotion'])->toBe('Angry');
+    expect($readBeat()['emotion'])->toBe('Neutral');
+    callEditorMethod($editor, 'adjustDatabaseOptionField', 1);
+    expect($readBeat()['emotion'])->toBe('Angry');
+    callEditorMethod($editor, 'adjustDatabaseOptionField', -1);
+    callEditorMethod($editor, 'adjustDatabaseOptionField', -1);
+    expect($readBeat())->not->toHaveKey('emotion');
 });
 
 it('adds an emotion to an identity and picks its portrait among the project images', function () {
