@@ -135,6 +135,7 @@ use Ichiloto\Editor\Storage\SaveSet;
 use Ichiloto\Editor\Storage\SaveSetAdoptionFailure;
 use Ichiloto\Editor\Storage\SaveSetRefusal;
 use Ichiloto\Editor\Storage\WorkspaceSave;
+use Ichiloto\Editor\Console\CampaignExitCheck;
 use Ichiloto\Editor\Validation\MapGraphicsValidator;
 use Ichiloto\Editor\Validation\PassageAgreementCheck;
 use Ichiloto\Editor\Validation\Issue;
@@ -7211,6 +7212,27 @@ final class EditorSession
             'errors' => count(MapValidator::selectSeverity($issues, Severity::ERROR)),
             'warnings' => count(MapValidator::selectSeverity($issues, Severity::WARNING)),
         ];
+    }
+
+    /**
+     * Checks walking access from a selected save against the saved project and the save's active cast.
+     *
+     * @return array<string, mixed>
+     */
+    public function checkCampaignExit(string $save): array
+    {
+        if ($this->changeSet !== null || $this->workspace->hasUnsavedChanges()) {
+            throw new SessionRefusal('Save or undo pending edits before checking a campaign save.');
+        }
+        $path = realpath($save);
+        if ($path === false || ! is_file($path) || ! is_readable($path)) {
+            throw new SessionRefusal('Choose a readable campaign save to check.');
+        }
+        try {
+            return CampaignExitCheck::run($this->workspace->projectRoot, $path);
+        } catch (InvalidArgumentException|RuntimeException $error) {
+            throw new SessionRefusal($error->getMessage(), previous: $error);
+        }
     }
 
     public function validateProject(?array $mapIds = null): array

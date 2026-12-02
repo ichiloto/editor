@@ -57,8 +57,11 @@ final class DialogueEmotionFields
         if (($row['editable'] ?? true) !== false) {
             // Chosen, never typed: the speaker's emotions are the choices.
             unset($row['control']);
-            $row['options'] = $emotions['emotions'];
-            $row['choices'] = array_map(static fn(string $emotion): array => ['value' => $emotion, 'label' => $emotion], $emotions['emotions']);
+            $row['options'] = ['', ...$emotions['emotions']];
+            $row['choices'] = [
+                ['value' => '', 'label' => 'Default (' . DialogueContext::DEFAULT_EMOTION . ')'],
+                ...array_map(static fn(string $emotion): array => ['value' => $emotion, 'label' => $emotion], $emotions['emotions']),
+            ];
         }
         $warning = self::describeWarning($current, $emotions);
         if ($warning === null) {

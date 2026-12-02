@@ -57,7 +57,6 @@ use Ichiloto\Engine\Field\Enumerations\SkitBackdropSource;
 use Ichiloto\Engine\Rendering\Sprites\PngAssetPreflight;
 use Ichiloto\Engine\Field\PlayerSpriteSet;
 use Ichiloto\Engine\Messaging\Dialogue\ConditionalDialogue;
-use Ichiloto\Engine\Messaging\Dialogue\Presentation\DialogueContext;
 use Ichiloto\Engine\Field\MapGraphics;
 use Ichiloto\Engine\Rendering\Tilesets\Tileset;
 use Ichiloto\Engine\Events\Interpreter\Commands\ScriptCommandReference;
@@ -2695,8 +2694,7 @@ final readonly class MapInspector
     }
 
     /**
-     * The event data as its rows show it: each dialogue page offers its emotion, Neutral where it names none, which
-     * stays out of the stored event until an author chooses one.
+     * Offer an emotion field for each dialogue page without changing the stored event.
      */
     private static function withPageEmotions(array $eventData, array $pages): array
     {
@@ -2708,7 +2706,7 @@ final readonly class MapInspector
                 // Shown after the speaker it is chosen for.
                 $position = array_search('name', array_keys($entry), true);
                 $at = $position === false ? 0 : $position + 1;
-                $entry = [...array_slice($entry, 0, $at, true), 'emotion' => DialogueContext::DEFAULT_EMOTION, ...array_slice($entry, $at, null, true)];
+                $entry = [...array_slice($entry, 0, $at, true), 'emotion' => '', ...array_slice($entry, $at, null, true)];
             }
             unset($entry);
         }
@@ -2717,8 +2715,7 @@ final readonly class MapInspector
     }
 
     /**
-     * A dialogue page's emotion row offers the emotions its speaker's identity has, and says so when the page holds
-     * one that identity lacks; one the page leaves out is optional, removed again when chosen away.
+     * A dialogue page's emotion row offers its speaker's emotions and lets the author clear the stored choice.
      *
      * @param list<array<string, mixed>> $fields
      * @param array<string, array{path: list<string>, page: array<string, mixed>}> $pages
@@ -2737,7 +2734,7 @@ final readonly class MapInspector
                 continue;
             }
             $emotion = $page['page']['emotion'] ?? null;
-            $field['optional'] = ! array_key_exists('emotion', $page['page']);
+            $field['optional'] = true;
             array_push($described, ...DialogueEmotionFields::describeRows($field, $emotion,
                 $this->references->describeDialogueEmotions(DialogueLineSpeaker::forText(), $page['page'])));
         }

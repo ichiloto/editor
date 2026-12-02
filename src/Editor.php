@@ -14043,7 +14043,7 @@ final class Editor
         foreach ($fields as $index => $field) {
             $prefix = $metrics['cursorShown'] && $index === $this->databaseSelectedSettingIndex ? '> ' : '  ';
             $label = (string) ($field['label'] ?? 'Field');
-            $value = (string) ($field['value'] ?? '');
+            $value = self::describeFieldChoice($field);
             $editing = $this->isDatabaseEditing && $index === $this->databaseSelectedSettingIndex;
 
             if ($editing) {
@@ -14262,6 +14262,16 @@ final class Editor
         return $this->inspectorPaneLayout($fields)->visibleLines();
     }
 
+    /** @param array<string, mixed> $field */
+    private static function describeFieldChoice(array $field): string
+    {
+        $value = (string) ($field['value'] ?? '');
+        $choice = array_find((array) ($field['choices'] ?? []),
+            static fn(array $choice): bool => (string) $choice['value'] === $value);
+
+        return (string) ($choice['label'] ?? $value);
+    }
+
     /**
      * Lays out the Inspector's own fields (map metadata, event data): the
      * same wrapped rows and span map as the record pane, with the
@@ -14278,13 +14288,10 @@ final class Editor
 
         foreach ($fields as $index => $field) {
             $editing = $this->isInspectorEditing && $index === $this->selectedInspectorFieldIndex;
-            $value = (string) ($field['value'] ?? '');
-            $choice = array_find((array) ($field['choices'] ?? []),
-                static fn(array $choice): bool => (string) $choice['value'] === $value);
             $rows[] = [
                 'prefix' => $this->focusedPane === self::FOCUS_INSPECTOR && $index === $this->selectedInspectorFieldIndex ? '> ' : '  ',
                 'label' => (string) ($field['label'] ?? 'Field'),
-                'value' => $editing ? $this->inspectorEditBuffer : (string) ($choice['label'] ?? $value),
+                'value' => $editing ? $this->inspectorEditBuffer : self::describeFieldChoice($field),
                 'editable' => $editing || $this->isInspectorFieldInteractive($field),
                 'singleLine' => $editing,
             ];

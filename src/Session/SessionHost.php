@@ -799,6 +799,7 @@ final class SessionHost
             'project.saveAll' => $session->saveAll(),
             'map.validate' => $session->validateMap(self::requireString($params, 'map')),
             'project.validate' => $session->validateProject(array_key_exists('maps', $params) ? self::requireLines($params, 'maps') : null),
+            'project.checkCampaignExit' => $session->checkCampaignExit(self::requireString($params, 'save')),
             'changes.begin' => $session->beginChanges(),
             'changes.commit' => $session->commitChanges(
                 is_bool($params['relocateSaves'] ?? false) ? ($params['relocateSaves'] ?? false) : throw new InvalidRequest('"relocateSaves" must be a boolean.'),

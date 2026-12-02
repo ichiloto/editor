@@ -130,17 +130,17 @@ return [
 PHP);
     $session = EditorSession::open($root);
     $actorLine = findDialogueRow($session, 'skits', 0, 'beat0Emotion');
-    expect($actorLine['kind'])->toBe('options')->and($actorLine['options'])->toBe(['Neutral', 'Angry'])->and($actorLine['value'])->toBe('Angry');
+    expect($actorLine['kind'])->toBe('options')->and($actorLine['options'])->toBe(['', 'Neutral', 'Angry'])->and($actorLine['value'])->toBe('Angry');
     $rows = $session->readDatabaseRecord('skits', 0)['rows'];
     $momLine = findDialogueRow($session, 'skits', 0, 'beat1Emotion');
-    expect($momLine['options'])->toBe(['Neutral', 'Worried']);
+    expect($momLine['options'])->toBe(['', 'Neutral', 'Worried']);
     // Kept as written, and said: the identity has no such emotion.
     $warning = array_values(array_filter($rows, static fn(array $row): bool => ($row['label'] ?? '') === 'Beat 2 Emotion Warning'));
     expect($warning)->toHaveCount(1)->and($warning[0]['kind'])->toBe('info')->and($warning[0]['tone'])->toBe('warning')
         ->and($warning[0]['value'])->toContain('Mira has no "Furious" emotion');
-    // A speaker the catalogue does not bind shows no portrait: Neutral is all there is.
-    expect(findDialogueRow($session, 'skits', 0, 'beat2Emotion')['options'])->toBe(['Neutral'])
-        ->and(findDialogueRow($session, 'skits', 0, 'beat2Emotion')['value'])->toBe('Neutral');
+    // A speaker the catalogue does not bind offers the default and explicit Neutral.
+    expect(findDialogueRow($session, 'skits', 0, 'beat2Emotion')['options'])->toBe(['', 'Neutral'])
+        ->and(findDialogueRow($session, 'skits', 0, 'beat2Emotion')['value'])->toBe('');
 
     $session->applyDatabaseRecord('skits', 0, $momLine['key'], 'Worried');
     $session->saveDatabase('skits');
@@ -151,17 +151,17 @@ it('chooses a text command\'s emotion for the speaker its name resolves to, foll
     [$root, , $session] = createDialogueProject();
     $command = findDialogueRow($session, 'common_events', 0, 'command0Emotion');
     // The dresser note is read by nobody, so it shows no portrait.
-    expect($command['options'])->toBe(['Neutral']);
+    expect($command['options'])->toBe(['', 'Neutral']);
     $session->applyDatabaseRecord('common_events', 0, findDialogueRow($session, 'common_events', 0, 'command0Name')['key'], 'Mom');
     $command = findDialogueRow($session, 'common_events', 0, 'command0Emotion');
-    expect($command['options'])->toBe(['Neutral', 'Worried']);
+    expect($command['options'])->toBe(['', 'Neutral', 'Worried']);
     $session->applyDatabaseRecord('common_events', 0, $command['key'], 'Worried');
     $session->saveDatabase('common_events');
     expect((require $root . '/assets/Events/dresser-note.php')[0])->toBe(['type' => 'text', 'name' => 'Mom', 'text' => 'A note is tucked under the lamp.', 'emotion' => 'Worried']);
 
     // The branch's own text command, in its frame, follows the same rule.
     $nested = findDialogueRow($session, 'common_events', 0, 'command0Emotion', [3, 'then']);
-    expect($nested['options'])->toBe(['Neutral']);
+    expect($nested['options'])->toBe(['', 'Neutral']);
 });
 
 it('chooses an NPC line\'s emotion for its own speaker, or the NPC\'s name when the line names none', function () {
@@ -170,7 +170,7 @@ it('chooses an NPC line\'s emotion for its own speaker, or the NPC\'s name when 
     $index = $session->createNpc('test-map', $revision, 1, 1, 'Mom')['index'];
     $emotion = array_find($session->readNpc('test-map', $index)['rows'], static fn(array $row): bool => str_ends_with((string) ($row['key']['field'] ?? ''), 'Emotion'));
     expect($emotion)->not->toBeNull()
-        ->and($emotion['options'])->toBe(['Neutral', 'Worried']);
+        ->and($emotion['options'])->toBe(['', 'Neutral', 'Worried']);
     $session->applyNpc('test-map', $session->readMap('test-map')['revision'], $index, $emotion['key'], 'Worried');
     $line = getSessionMap($session)->getNpcs()->toMapData()[$index]['dialogue'][0];
     expect($line['emotion'])->toBe('Worried');
@@ -196,13 +196,19 @@ PHP, (string) file_get_contents($data)));
     $rows = $session->readInspector('test-map', 'D')['rows'];
     // Plain pages are one dialogue variant's lines, edited as an NPC's are.
     $first = array_find($rows, static fn(array $row): bool => ($row['label'] ?? '') === 'Dialogue variant 1 Line 1 Emotion');
-    expect($first['kind'])->toBe('options')->and($first['options'])->toBe(['Neutral', 'Worried'])->and($first['value'])->toBe('Neutral');
+    expect($first['kind'])->toBe('options')
+        ->and($first['options'])->toBe(['', 'Neutral', 'Worried'])
+        ->and($first['optionLabels'])->toBe(['Default (Neutral)', 'Neutral', 'Worried'])
+        ->and($first['value'])->toBe('');
     $warning = array_find($rows, static fn(array $row): bool => ($row['label'] ?? '') === 'Dialogue variant 1 Line 2 Emotion Warning');
     expect($warning['value'])->toContain('Kaelion has no "Sulky" emotion');
     expect(getSessionMap($session)->getEventDefinition('D')['data']['dialogue'][0])->not->toHaveKey('emotion');
 
-    $session->applyInspector('test-map', $session->readMap('test-map')['revision'], $first['key'], 'Worried');
-    expect(getSessionMap($session)->getEventDefinition('D')['data']['dialogue'][0])->toBe(['name' => 'Mom', 'text' => 'Supper is ready.', 'emotion' => 'Worried']);
+    $readLine = static fn(): array => getSessionMap($session)->getEventDefinition('D')['data']['dialogue'][0];
+    $session->applyInspector('test-map', $session->readMap('test-map')['revision'], $first['key'], 'Neutral');
+    expect($readLine())->toBe(['name' => 'Mom', 'text' => 'Supper is ready.', 'emotion' => 'Neutral']);
+    $session->applyInspector('test-map', $session->readMap('test-map')['revision'], $first['key'], '');
+    expect($readLine())->toBe(['name' => 'Mom', 'text' => 'Supper is ready.']);
 });
 
 it('reports dangling speaker names, artwork the game cannot draw, and line emotions their speaker lacks', function () {
@@ -246,7 +252,7 @@ it('chooses a cinematic text line\'s emotion as an event text command\'s', funct
     $session = EditorSession::open($root);
     $category = Ichiloto\Editor\Cutscenes\CutsceneType::CINEMATIC->getRecordCategory();
     $emotion = findDialogueRow($session, $category, 0, 'command4Emotion', ['commands']);
-    expect($emotion['options'])->toBe(['Neutral', 'Worried']);
+    expect($emotion['options'])->toBe(['', 'Neutral', 'Worried']);
     $session->applyDatabaseRecord($category, 0, $emotion['key'], 'Worried');
     $session->saveAll();
     expect((require $script)[4])->toBe(['type' => 'text', 'name' => 'Mom', 'text' => 'Look at them.', 'emotion' => 'Worried']);
