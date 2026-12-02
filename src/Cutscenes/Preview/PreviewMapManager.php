@@ -182,8 +182,8 @@ final class PreviewMapManager extends MapManager
         }
 
         $map = MapReachability::readMap($scene->currentMapId, $this->mapData, $this->collisionMap);
-        return $map->analyzeNpcEgress([(int) $scene->player->position->x, (int) $scene->player->position->y],
-            $scene->npcManager->visibleNpcs());
+        return $map->analyzeSavedNpcEgress([(int) $scene->player->position->x, (int) $scene->player->position->y],
+            $scene->npcManager->visibleNpcs(), $this->eventTriggers);
     }
 
     /** Draws the map as the field does, with its world objects' Terminal cells. */

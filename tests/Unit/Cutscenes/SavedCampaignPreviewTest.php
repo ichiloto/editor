@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 use Ichiloto\Editor\Cutscenes\Preview\CinematicPreviewSession;
 use Ichiloto\Editor\Cutscenes\Preview\PreviewField;
+use Ichiloto\Editor\ProjectWorkspace;
+use Ichiloto\Editor\Validation\CampaignExitValidator;
 use Ichiloto\Engine\Core\Vector2;
 use Ichiloto\Engine\Cutscenes\Cinematics\CinematicDefinition;
+use Ichiloto\Engine\Events\Enumerations\CollisionType;
+use Ichiloto\Engine\Events\Triggers\TransferPlayerTrigger;
+use Ichiloto\Engine\Field\MapGridSource;
+use Ichiloto\Engine\Field\Reachability\NpcEgressStatus;
 use Ichiloto\Engine\IO\SaveCompatibility\ContentMigrationResolution;
 use Ichiloto\Engine\IO\SaveCompatibility\SaveCompatibilityManifest;
 use Ichiloto\Engine\IO\SaveManager;
@@ -17,18 +23,18 @@ use Ichiloto\Engine\IO\SaveManager;
  * the preview ends. Everything here is synthetic: a quay and one switch.
  */
 
-/** A save of the harbour with a switch set and the player on a quay cell, written by the Engine's own save pipeline. */
-function writeHarbourSave(string $root, int $x, int $y): string
+/** A save of the harbour with the player on a quay cell, written by the Engine's own save pipeline. */
+function writeHarbourSave(string $root, int $x, int $y, bool $lanternsLit = true, int $slot = 1): string
 {
     $field = PreviewField::open($root, 'harbour', new Vector2($x, $y), 40, 12, static fn(): float => 0.0);
     $path = null;
     try {
-        $field->run(function () use ($field, $root, &$path): void {
-            $field->scene->gameState->setSwitch('lanterns_lit', true);
+        $field->run(function () use ($field, $root, $lanternsLit, $slot, &$path): void {
+            $field->scene->gameState->setSwitch('lanterns_lit', $lanternsLit);
             $manager = new SaveManager($field->scene->getGame(), compatibilityManifest: SaveCompatibilityManifest::fromProjectRoot(
                 $root, migrationResolution: ContentMigrationResolution::WHEN_REQUIRED));
-            $manager->save($field->scene, 1);
-            $path = $manager->getSlotPath(1);
+            $manager->save($field->scene, $slot);
+            $path = $manager->getSlotPath($slot);
         });
     } finally {
         $field->dispose();
@@ -101,6 +107,34 @@ it('refuses a save that cannot be read and leaves nothing installed', function (
     expect(fn() => PreviewField::openSavedCampaign($root, $root . '/no-such-save.iedata', 40, 12, static fn(): float => 0.0))
         ->toThrow(InvalidArgumentException::class, 'could not be read')
         ->and(readInstalledStores())->toBe($stores);
+});
+
+it('reports an authored transfer only when its condition holds in the chosen save', function () {
+    $root = cutsceneProject();
+    file_put_contents($root . '/assets/Maps/collisions.php', '<?php return ' . var_export([
+        ' ' => CollisionType::NONE, '#' => CollisionType::SOLID,
+    ], true) . ';');
+    $harbour = $root . '/assets/Maps/harbour/harbour';
+    $rows = explode("\n", require $harbour . '.event.php');
+    $rows[1][5] = 'D';
+    file_put_contents($harbour . '.event.php', MapGridSource::buildSource(implode("\n", $rows), 'ICHILOTO_EVENT_MAP'));
+    $map = require $harbour . '.data.php';
+    $map['events']['D'] = [
+        'class' => TransferPlayerTrigger::class,
+        'data' => ['destinationMap' => 'test-map', 'spawnPoint' => ['x' => 9, 'y' => 3]],
+        'conditions' => [['type' => 'switch', 'name' => 'lanterns_lit']],
+        'whenBlocked' => 'The harbour is closed.',
+    ];
+    file_put_contents($harbour . '.data.php', "<?php\nreturn " . var_export($map, true) . ";\n");
+    $closed = writeHarbourSave($root, 3, 1, lanternsLit: false);
+    $open = writeHarbourSave($root, 3, 1, slot: 2);
+    $before = sourceHashTree($root);
+    $validator = new CampaignExitValidator();
+    $workspace = ProjectWorkspace::fromProject($root);
+
+    expect($validator->describe($workspace, $closed)['status'])->toBe(NpcEgressStatus::NO_INITIAL_EXIT->value)
+        ->and($validator->describe($workspace, $open)['status'])->toBe(NpcEgressStatus::CLEAR->value)
+        ->and(sourceHashTree($root))->toBe($before);
 });
 
 /**
