@@ -15,6 +15,9 @@ use Ichiloto\Engine\Field\MapSourceReader;
 use Ichiloto\Engine\Field\MapTerrainKinds;
 use Ichiloto\Engine\Field\MapPhysicalOccupancy;
 use Ichiloto\Engine\Field\Player;
+use Ichiloto\Engine\Field\Reachability\MapReachability;
+use Ichiloto\Engine\Field\Reachability\NpcEgressReport;
+use LogicException;
 use Ichiloto\Engine\Scenes\Game\GameScene;
 use Throwable;
 
@@ -168,6 +171,19 @@ final class PreviewMapManager extends MapManager
         $this->camera->resetPosition($player);
 
         return $this;
+    }
+
+    /** Analyzes walking access using this preview's loaded collision and visible cast. */
+    public function analyzeNpcEgress(): NpcEgressReport
+    {
+        $scene = $this->gameScene;
+        if ($this->mapData === [] || $scene->player === null || $scene->npcManager === null) {
+            throw new LogicException('Load a campaign map with the player before checking NPC egress.');
+        }
+
+        $map = MapReachability::readMap($scene->currentMapId, $this->mapData, $this->collisionMap);
+        return $map->analyzeNpcEgress([(int) $scene->player->position->x, (int) $scene->player->position->y],
+            $scene->npcManager->visibleNpcs());
     }
 
     /** Draws the map as the field does, with its world objects' Terminal cells. */

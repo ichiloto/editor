@@ -11,6 +11,7 @@ use Ichiloto\Engine\Animations\Timelines\CompiledEffectTimeline;
 use Ichiloto\Engine\Animations\Timelines\EffectPresentation;
 use Ichiloto\Engine\Core\Enumerations\MovementHeading;
 use Ichiloto\Engine\Core\Vector2;
+use Ichiloto\Engine\Field\Reachability\NpcEgressReport;
 use Ichiloto\Engine\IO\Console\Console;
 use Ichiloto\Engine\IO\InputManager;
 use Ichiloto\Engine\Progression\WorldAbilityCatalog;
@@ -178,6 +179,15 @@ final class PreviewField
         }
 
         return $field;
+    }
+
+    /**
+     * Checks the loaded campaign's player position and cast through the
+     * Engine's authored-exit analysis. The preview and its save stay read-only.
+     */
+    public function analyzeNpcEgress(): NpcEgressReport
+    {
+        return $this->run($this->scene->previewMap->analyzeNpcEgress(...));
     }
 
     /**
