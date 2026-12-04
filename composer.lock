@@ -260,12 +260,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/ichiloto/engine.git",
-                "reference": "7f79c770f41887ce61120324538639a1fcf6c01f"
+                "reference": "f038b2da0a058c5ad6d20c495c8be95d9ae94546"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/ichiloto/engine/zipball/7f79c770f41887ce61120324538639a1fcf6c01f",
-                "reference": "7f79c770f41887ce61120324538639a1fcf6c01f",
+                "url": "https://api.github.com/repos/ichiloto/engine/zipball/f038b2da0a058c5ad6d20c495c8be95d9ae94546",
+                "reference": "f038b2da0a058c5ad6d20c495c8be95d9ae94546",
                 "shasum": ""
             },
             "require": {
@@ -308,7 +308,7 @@
                 "issues": "https://github.com/ichiloto/engine/issues",
                 "source": "https://github.com/ichiloto/engine/tree/develop"
             },
-            "time": "2026-12-02T12:37:55+00:00"
+            "time": "2026-12-02T22:02:47+00:00"
         },
         {
             "name": "league/climate",
