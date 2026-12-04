@@ -6,7 +6,7 @@ namespace Ichiloto\Editor\Database;
 
 use Ichiloto\Engine\Cutscenes\Cinematics\CinematicCommandSchema;
 use Ichiloto\Engine\Field\Enumerations\SkitTrigger;
-use Ichiloto\Engine\Field\SkitPlaybackPlan;
+use Ichiloto\Engine\Field\SkitPlaybackDefinition;
 use InvalidArgumentException;
 use LogicException;
 
@@ -104,18 +104,13 @@ final class SkitPlaybackFields
      * throwing the reason it would skip the Skit.
      *
      * @param array<array-key, mixed> $skit The Skit as authored.
-     * @return array{trigger: SkitTrigger, sounds: array<string, string>}
-     * @throws InvalidArgumentException When the Engine would refuse either.
+     * @return array{trigger: SkitTrigger, sounds: array<string, string>, mapIds: list<string>}
+     * @throws InvalidArgumentException When the Engine would refuse the record.
      */
     public static function readSkitPlayback(array $skit, string $context): array
     {
-        $trigger = $skit[self::TRIGGER_KEY] ?? self::getDefaultTrigger();
-        $read = is_string($trigger) ? SkitTrigger::tryFrom($trigger) : null;
-        if ($read === null) {
-            throw new InvalidArgumentException(sprintf('%s trigger must be one of %s.', $context, implode(', ', self::getTriggers())));
-        }
-
-        return ['trigger' => $read, 'sounds' => SkitPlaybackPlan::readSounds($skit[self::SOUNDS_KEY] ?? [], $context)];
+        $definition = SkitPlaybackDefinition::fromArray($skit, $context);
+        return ['trigger' => $definition->trigger, 'sounds' => $definition->sounds, 'mapIds' => $definition->mapIds];
     }
 
     /**
