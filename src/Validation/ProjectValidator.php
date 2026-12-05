@@ -172,7 +172,7 @@ class ProjectValidator
    */
   protected array $troopHabitats = [];
 
-  /** @var array<string, string> The map each Skit that names one plays on, by Skit id, read once per validation. */
+  /** @var array<string, list<string>> The allowed maps by Skit ID, read once per validation. */
   protected array $skitMaps = [];
 
   /** The project's storybooks as the Engine reads them, read once per validation. */
@@ -3974,11 +3974,14 @@ class ProjectValidator
       return [Issue::error($where, 'It plays no skit.', 'Choose a skit from the picker.')];
     }
     $issues = $this->checkReference($skit, SkitPlaybackFields::REFERENCE_CATEGORY, 'skit', $where, $known);
-    $gate = $this->skitMaps[$skit] ?? null;
-    if ($issues === [] && $gate !== null && $map->mapIds !== null && ! in_array($gate, $map->mapIds, true)) {
+    $gate = $this->skitMaps[$skit] ?? [];
+    if ($issues === [] && $gate !== [] && $map->mapIds !== null
+      && array_intersect($gate, array_map(strtolower(...), $map->mapIds)) === []) {
+      $location = count($gate) === 1 ? sprintf('the map "%s"', $gate[0])
+        : sprintf('these maps: %s', implode(', ', $gate));
       $issues[] = Issue::error(
         $where,
-        sprintf('It plays the skit "%s", which plays only on the map "%s", from %s.', $skit, $gate, $map->description),
+        sprintf('It plays the skit "%s", which plays only on %s, from %s.', $skit, $location, $map->description),
         'The runtime fails this command. Play the skit on its map, or change the skit\'s Where.'
       );
     }
@@ -3987,9 +3990,9 @@ class ProjectValidator
   }
 
   /**
-   * The map each Skit that names one plays on, by Skit id.
+   * The maps each location-bound Skit plays on, by Skit ID.
    *
-   * @return array<string, string>
+   * @return array<string, list<string>>
    */
   protected function readSkitMaps(ProjectWorkspace $workspace): array
   {
@@ -3997,10 +4000,13 @@ class ProjectValidator
     foreach ($workspace->getRecordDatabase(SkitPlaybackFields::REFERENCE_CATEGORY)?->getRecords() ?? [] as $record) {
       $skit = (array) $record->toArray();
       $id = trim(strval($skit['id'] ?? ''));
-      $map = trim(strval($skit['where'] ?? ''));
-      if ($id !== '' && $map !== '') {
-        $maps[$id] = $map;
+      if ($id === '') { continue; }
+      try {
+        $definition = SkitPlaybackFields::readSkitPlayback($skit, "Skit {$id}");
+      } catch (InvalidArgumentException) {
+        continue; // The record check reports invalid playback definitions.
       }
+      $maps[$id] = $definition['mapIds'];
     }
 
     return $maps;
@@ -4029,26 +4035,23 @@ class ProjectValidator
       $issues[] = Issue::error('skit actors', $exception->getMessage(), 'Repair the actor registry before validating skit actor references.');
     }
 
+    $knownMaps = array_map(strtolower(...), $known['maps']);
     foreach ($database->getRecords() as $record) {
       $skit = (array) $record->toArray();
       $where = sprintf('skit %s', strval($skit['id'] ?? '(unnamed)'));
-      $map = trim(strval($skit['where'] ?? ''));
-
-      if ($map !== '' && ! in_array($map, $known['maps'], true)) {
-        $issues[] = Issue::error(
-          $where,
-          sprintf('It plays on the map "%s", which does not exist.', $map),
-          'The skit can never trigger. Check the map id.'
-        );
-      }
 
       $issues = [...$issues, ...$this->checkConditions((array) ($skit['conditions'] ?? []), $where, $known)];
       try {
-        foreach (SkitPlaybackFields::readSkitPlayback($skit, ucfirst($where))['sounds'] as $cue => $sound) {
+        $definition = SkitPlaybackFields::readSkitPlayback($skit, ucfirst($where));
+        foreach (array_diff($definition['mapIds'], $knownMaps) as $map) {
+          $issues[] = Issue::error($where, sprintf('It names the map "%s", which does not exist.', $map),
+            'Choose its locations from the map picker.');
+        }
+        foreach ($definition['sounds'] as $cue => $sound) {
           $issues = [...$issues, ...$this->checkReference($sound, 'sfx', sprintf('%s sound', $cue), $where, $known)];
         }
       } catch (InvalidArgumentException $exception) {
-        $issues[] = Issue::error($where, $exception->getMessage(), 'The runtime skips this skit. Choose its trigger and sounds from their pickers.');
+        $issues[] = Issue::error($where, $exception->getMessage(), 'Choose the skit’s locations, trigger and sounds from their pickers.');
       }
       foreach ($skit['beats'] ?? [] as $index => $beat) {
         if (! is_array($beat)) {

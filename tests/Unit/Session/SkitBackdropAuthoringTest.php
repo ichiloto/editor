@@ -208,6 +208,30 @@ it('includes a roaming skit backdrop warning once for every validation scope tha
         ->and($select())->toBe($scoped);
 });
 
+it('adds a second skit location to a legacy map selection and checks only those places', function () {
+    $root = createSkitBackdropProject();
+    $session = EditorSession::open($root);
+    $session->createMap('Second Road', null, 6, 6);
+    $session->createMap('Unrelated Room', null, 6, 6);
+    $row = findSkitBackdropRecordRow($session, 'skits', 0, 'where');
+    expect($row['reference'])->toBe('maps')
+        ->and($row['multi'])->toBeTrue()
+        ->and($row['value'])->toBe('test-map');
+
+    $session->applyDatabaseRecord('skits', 0, $row['key'], 'test-map, second-road');
+    $file = $root . '/assets/Data/Skits/breakfast-banter.php';
+    $original = require $file;
+    $session->saveDatabase('skits');
+    $saved = require $file;
+    expect($saved)->toBe([...$original, 'where' => ['test-map', 'second-road']]);
+
+    $find = static fn(array $maps): array => array_values(array_filter($session->validateProject($maps)['issues'],
+        static fn(array $issue): bool => $issue['where'] === 'skit breakfast-banter'));
+    expect($find(['second-road']))->toHaveCount(1)
+        ->and($find(['test-map'])[0]['affectedMaps'])->toBe(['second-road', 'test-map'])
+        ->and($find(['unrelated-room']))->toBe([]);
+});
+
 it('scopes unreadable skit and region artwork to the maps that can use those bindings', function () {
     $root = createSkitBackdropProject();
     $skit = $root . '/assets/Data/Skits/breakfast-banter.php';

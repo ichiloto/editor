@@ -27,14 +27,15 @@ A new file appears with one placeholder beat.
 | --- | --- |
 | `Id` | The stable key. Also the `skit_seen:<id>` flag the engine records |
 | `Title` | What the availability notification shows |
-| `Where (map id)` | Restricts the skit to one map; empty means anywhere |
+| `Where` | Choose the maps where the conversation belongs. Leave it empty to allow any map |
 | `Conditions` | A condition line gating availability |
 | `Speed (chars/sec)` | Typing speed; leave empty for the project default |
 | `Trigger` | `prompt` for a skit the field prompt offers (the default), `script` for one only a story script plays |
 | `Open Sound`, `Close Sound` | Optional sound effects played as the skit opens and closes, picked from the project's SFX |
 
-`Where` takes a map id like `happyville/town-center` — the slash-separated id,
-not a filename — and is matched case-insensitively.
+Open `Where` to select maps from the project. Each selection toggles a map in
+or out. When the player leaves the selected maps, the field stops offering
+the skit.
 
 `Conditions` uses the shared grammar from [Wire a Quest](wire-a-quest.md). A
 skit tied to a quest in progress reads:
@@ -43,8 +44,10 @@ skit tied to a quest in progress reads:
 quest:breakfast-duty:active
 ```
 
-Leave `Conditions` empty and the skit is available as soon as the player is in
-the right place.
+Use an event condition for the story moment that opens the skit. Add an
+inverted event condition for the moment that closes it. Use Party Member
+conditions for characters who must be present. The player can watch the
+conversation while all of its conditions hold.
 
 Because the id doubles as the seen-flag, changing `Id` after a player has
 watched the skit makes it available again. Settle it early.

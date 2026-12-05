@@ -8,6 +8,7 @@ use Ichiloto\Editor\Database\ReferenceCatalog;
 use Ichiloto\Editor\ProjectWorkspace;
 use Ichiloto\Engine\Field\RegionCatalog;
 use Ichiloto\Engine\Field\SkitBackdrop;
+use Ichiloto\Engine\Field\SkitPlaybackDefinition;
 use Ichiloto\Engine\Rendering\Sprites\PngAssetPreflight;
 use InvalidArgumentException;
 use Throwable;
@@ -88,8 +89,12 @@ final class SkitBackdropValidator
             $where = sprintf('skit %s', strval($skit['id'] ?? $record->recordId));
             $title = $skit['title'] ?? null;
             $subject = is_string($title) && trim($title) !== '' ? sprintf('“%s”', trim($title)) : ucfirst($where);
-            $gate = trim(strval($skit['where'] ?? ''));
-            $maps = $gate === '' ? $mapBindings : array_intersect_key($mapBindings, [$gate => true]);
+            try {
+                $definition = SkitPlaybackDefinition::fromArray($skit, ucfirst($where));
+            } catch (InvalidArgumentException) {
+                continue; // Project validation reports malformed playback definitions.
+            }
+            $maps = array_filter($mapBindings, $definition->allowsMap(...), ARRAY_FILTER_USE_KEY);
             if (($skit[SkitBackdrop::SKIT_KEY] ?? null) !== null) {
                 $problem = self::describeProblem($skit[SkitBackdrop::SKIT_KEY], $root, sprintf('The backdrop for %s', $subject));
                 if ($problem !== null) {
@@ -104,12 +109,13 @@ final class SkitBackdropValidator
             sort($bare);
             $listed = implode(', ', array_slice($bare, 0, self::LISTED_MAPS))
                 . (count($bare) > self::LISTED_MAPS ? sprintf(' and %d more', count($bare) - self::LISTED_MAPS) : '');
-            $issue = Issue::warning($where, $gate === ''
+            $singleMap = count($definition->mapIds) === 1 ? $definition->mapIds[0] : null;
+            $issue = Issue::warning($where, $singleMap === null
                 ? sprintf('%s has no backdrop on %d maps where it can play, including %s.', $subject, count($bare), $listed)
-                : sprintf('%s has no backdrop on %s.', $subject, $gate),
+                : sprintf('%s has no backdrop on %s.', $subject, $bare[0]),
                 'Choose a Skit Backdrop on the map or its region (Regions page), or a Backdrop on the skit when its content needs one setting.',
-                $gate === '' ? array_map(strval(...), $bare) : []);
-            $issues = [...$issues, ...($gate === '' ? [$issue] : Issue::attributeToMap([$issue], $gate))];
+                $singleMap === null ? array_map(strval(...), $bare) : []);
+            $issues = [...$issues, ...($singleMap === null ? [$issue] : Issue::attributeToMap([$issue], $bare[0]))];
         }
 
         return $issues;

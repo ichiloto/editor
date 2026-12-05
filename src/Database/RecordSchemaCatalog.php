@@ -1839,7 +1839,8 @@ final class RecordSchemaCatalog
             fields: [
                 new RecordField('id', 'Id'),
                 new RecordField('title', 'Title'),
-                RecordField::reference('where', 'Where', 'maps'),
+                new RecordField('where', 'Where', codec: RecordFieldCodec::CSV_LIST, reference: 'maps',
+                    removeWhenEmpty: true),
                 // Only for a skit whose content needs one setting wherever it plays; otherwise the place's shows.
                 new RecordField(\Ichiloto\Engine\Field\SkitBackdrop::SKIT_KEY, 'Backdrop', reference: 'png_assets', removeWhenEmpty: true,
                     allowsNone: true, displayDefault: self::SKIT_BACKDROP_NONE),
