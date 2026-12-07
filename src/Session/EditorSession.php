@@ -3369,12 +3369,19 @@ final class EditorSession
      * A summon or effect sequence's stage as a timeline editor lays it out: its canvas
      * and the frames it is shown between, each subject with its named points
      * (where they are in its box), and its camera, cover and arena backdrop
-     * keys on the clock, each value with the row key that edits it.
+     * keys on the clock, each value with the row key that edits it. Arena
+     * backdrops are null on a stage that does not offer them: one its caller
+     * owns, holding none.
      *
      * @return array<string, mixed>
      */
     private function describeCutsceneStage(string $category, int $index): array
     {
+        $asset = $this->requireTimelineCutscene($category, $index);
+        $payload = $asset->payload();
+        // The lists the inspector's rows offer, as the session edits them.
+        $offersBackdrops = array_key_exists(CutsceneSchemas::STAGE_ARENA_BACKDROPS_KEY,
+            $this->workspace->cutscenes?->schemaFor($asset->type, graphical: true)->commandListsFor($payload) ?? []);
         $stage = ['subjects' => [], 'camera' => [], 'covers' => [], 'backdrops' => []];
         foreach ($this->readDatabaseRecord($category, $index)['rows'] as $row) {
             $name = ['stage.canvas' => 'canvas', 'stage.startFrame' => 'startFrame', 'stage.restoreFrame' => 'restoreFrame'][(string) ($row['key']['field'] ?? '')] ?? null;
@@ -3394,7 +3401,7 @@ final class EditorSession
             }
         }
         foreach ([CutsceneSchemas::STAGE_CAMERA_KEY => ['camera', 'camera'], CutsceneSchemas::STAGE_COVERS_KEY => ['cover', 'covers'],
-            CutsceneSchemas::STAGE_ARENA_BACKDROPS_KEY => ['backdrop', 'backdrops']] as $list => [$prefix, $name]) {
+            ...($offersBackdrops ? [CutsceneSchemas::STAGE_ARENA_BACKDROPS_KEY => ['backdrop', 'backdrops']] : [])] as $list => [$prefix, $name]) {
             foreach ($this->readDatabaseRecord($category, $index, [$list])['rows'] as $row) {
                 if (preg_match('/^' . $prefix . '(\d+)(Id|Frame)$/', (string) ($row['key']['field'] ?? ''), $match) === 1) {
                     $stage[$name][(int) $match[1]][strtolower($match[2])] = $match[2] === 'Frame' ? (int) $row['value'] : (string) $row['value'];
@@ -3405,7 +3412,7 @@ final class EditorSession
             }
         }
 
-        $authored = $this->requireTimelineCutscene($category, $index)->payload()['stage']['subjects'] ?? [];
+        $authored = $payload['stage']['subjects'] ?? [];
         foreach ($stage['subjects'] as $position => $subject) {
             // Where the subject's box is, as the Engine reads it: its pivot is its bottom centre unless authored.
             $data = is_array($authored[$position] ?? null) ? $authored[$position] : [];
@@ -3420,7 +3427,7 @@ final class EditorSession
             'subjects' => array_values(array_map(static fn(array $subject): array => [...$subject, 'points' => array_values($subject['points'] ?? [])], $stage['subjects'])),
             'camera' => array_values($stage['camera']),
             'covers' => array_values($stage['covers']),
-            'backdrops' => array_values($stage['backdrops'])];
+            'backdrops' => $offersBackdrops ? array_values($stage['backdrops']) : null];
     }
 
     /**

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Ichiloto\Editor;
 
 use FilesystemIterator;
+use Ichiloto\Editor\Cutscenes\CutsceneAsset;
 use Ichiloto\Editor\Cutscenes\CutsceneLibrary;
 use Ichiloto\Editor\Cutscenes\CutsceneType;
+use Ichiloto\Editor\Cutscenes\Preview\EffectPreviewContext;
 use Ichiloto\Editor\Database\DatabaseCatalog;
 use Ichiloto\Editor\Database\EngineDataBootstrap;
 use Ichiloto\Editor\Database\ProjectRecord;
@@ -117,6 +119,9 @@ final readonly class ProjectWorkspace
         $this->catalogs = new ProjectCatalogs($this);
         foreach ($this->maps as $map) { $map->useCatalogs($this->catalogs); }
         $this->cutscenes?->useAuthoringReferences($references);
+        // Battle plays an effect's stage when an action animation binds it, by the rule its previews follow.
+        $this->cutscenes?->useStagePlayedInBattle(
+            fn(CutsceneAsset $asset): bool => EffectPreviewContext::findDefault($asset, $this)->isBattle());
     }
 
     /**

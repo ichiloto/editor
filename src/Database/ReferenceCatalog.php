@@ -22,6 +22,7 @@ use Ichiloto\Editor\Dialogue\DialogueSpeakerFields;
 use Ichiloto\Engine\Messaging\Dialogue\Presentation\DialoguePresentationCatalog;
 use Ichiloto\Editor\ProjectWorkspace;
 use Ichiloto\Engine\Animations\Field\FieldPresentationCatalog;
+use Ichiloto\Engine\Animations\Timelines\EffectTimelineValidator;
 use Ichiloto\Engine\Progress\Knowledge\KnowledgeRecordType;
 use Ichiloto\Engine\Rendering\Presentation\Text\ProjectTextCatalog;
 use Ichiloto\Engine\Animations\Timelines\CompiledEffectTimeline;
@@ -1301,7 +1302,8 @@ final class ReferenceCatalog
         }
 
         $tracks = array_filter((array) ($this->currentCutscene->payload()[CutsceneSchemas::TRACKS_KEY] ?? []),
-            static fn(mixed $track): bool => is_array($track) && is_string($track['id'] ?? null) && CutsceneSchemas::isStageImageTrack($track));
+            // The Engine's own rule, which its compiler applies to the tracks arena lighting names.
+            static fn(mixed $track): bool => EffectTimelineValidator::isStageImageTrack($track) && is_string($track['id'] ?? null));
 
         return array_values(array_map(static fn(array $track): string => $track['id'], $tracks));
     }

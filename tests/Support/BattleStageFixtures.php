@@ -96,16 +96,23 @@ function battleStageRows(EditorSession $session, int $index, array $frame = []):
     return $rows;
 }
 
+/** @return array<string, array<string, mixed>> The stage's backdrop rows by label. */
+function arenaBackdropRows(EditorSession $session, int $index): array
+{
+    return battleStageRows($session, $index, ['stage.arenaBackdrops']);
+}
+
 /**
  * The battle stage project with its arenas as data: the cave, its default,
  * outdoors and drawing the grove on the underground road, both lit, and the
  * cut-in opening on the arena and cutting to its setting's scenery.
  *
  * @param bool $hasDefault Whether the arenas name a default the battle test falls back to.
+ * @param bool $bound Whether the action animation plays the cut-in in battle; unbound, its stage is its caller's own.
  */
-function arenaStageProject(bool $hasDefault = true): string
+function arenaStageProject(bool $hasDefault = true, bool $bound = true): string
 {
-    $root = battleStageProject();
+    $root = battleStageProject(bound: $bound);
     $battle = $root . '/assets/Data/Presentation/battle.php';
     file_put_contents($battle, str_replace(
         ["    arenas: ['arena.road' => \$arena('Road', 'Road.png'), 'arena.cave' => \$arena('Cave', 'Cave.png')],\n", "    defaultArena: 'arena.cave',\n"],

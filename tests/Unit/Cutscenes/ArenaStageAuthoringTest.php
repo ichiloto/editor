@@ -13,12 +13,6 @@ use Ichiloto\Editor\Session\SessionRefusal;
  * without writing, and undone. Synthetic fixtures and art only.
  */
 
-/** @return array<string, array<string, mixed>> The stage's backdrop rows by label. */
-function arenaBackdropRows(EditorSession $session, int $index): array
-{
-    return battleStageRows($session, $index, ['stage.arenaBackdrops']);
-}
-
 /** @return list<array<string, mixed>> The stage's arena backdrop keys as the file holds them. */
 function readSavedArenaBackdrops(string $root): array
 {
