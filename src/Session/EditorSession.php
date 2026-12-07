@@ -150,6 +150,7 @@ use Ichiloto\Engine\Rendering\Presentation\Canvas\PresentationCanvas;
 use Ichiloto\Engine\Rendering\Sprites\CharacterSheet;
 use Ichiloto\Engine\Rendering\Transport\RendererGridConfig;
 use Ichiloto\Engine\Rendering\Presentation\PresentationWorld;
+use Ichiloto\Engine\Battle\Presentation\BattleArenaDefinition;
 use Ichiloto\Engine\Battle\Presentation\BattlePresentationCatalog;
 use Ichiloto\Engine\Battle\Presentation\BattleArenaBindings;
 use Ichiloto\Engine\Battle\Presentation\BattlerBindings;
@@ -262,6 +263,14 @@ final class EditorSession
      * @var array<string, array{key: array{string, list<mixed>}, preview: EffectBattlePreview}>
      */
     private array $effectBattlePreviews = [];
+    /**
+     * The battle a battle-bound stage preview is drawn in: the battle test's
+     * arena as the Engine resolves it and the battle's logical canvas size,
+     * and what they were resolved from.
+     *
+     * @var array{key: array{string, list<mixed>}, arena: ?BattleArenaDefinition, width: int, height: int}|null
+     */
+    private ?array $stageBattle = null;
     /** Projects terminal pictures into renderer runs, keeping its parsed styles between frames. */
     private ?TerminalPresentationComposer $terminalComposer = null;
     /** The cinematic previewed as the terminal plays it, and which one it is. */
@@ -3457,10 +3466,13 @@ final class EditorSession
                 $graphical = $stageContext->compile($asset, EffectPresentation::GRAPHICAL);
                 $preview = new TimelinePreviewSession($graphical);
                 $frame = max(0, min($requestedFrame, $preview->totalFrames() - 1));
+                // A battle draws its stage over the battle test's arena on the battle's own canvas; its caller's stage owns its canvas.
+                $battle = $stageContext->isBattle() ? $this->readStageBattle() : null;
                 $stageCanvas = $stageContext->createStage(EffectPresentation::GRAPHICAL)
                     ->renderCanvas($graphical, $this->workspace->projectRoot . '/assets', $frame,
-                        (int) $graphical->defaults['stage']['canvas']['width'], (int) $graphical->defaults['stage']['canvas']['height'],
-                        $reducedMotion)?->toArray();
+                        $battle['width'] ?? (int) $graphical->defaults['stage']['canvas']['width'],
+                        $battle['height'] ?? (int) $graphical->defaults['stage']['canvas']['height'],
+                        $reducedMotion, $battle['arena'] ?? null)?->toArray();
             } catch (Throwable $failure) {
                 // A graphical failure is visible in its tab, never a field
                 // fallback or a dependency of independent Terminal playback.
@@ -3853,7 +3865,7 @@ final class EditorSession
         $config = $this->workspace->config?->getRecord('ui.battle')->get('value');
         $battleUi = is_array($config) ? $config : [];
         $key = [hash('xxh128', serialize([$asset->id, $definition->toDataArray(), $graphical?->toArray(), $terminal->toArray(),
-            $entry, $troop, $battleUi, $graphic ? $this->readProposedBattlerBindings() : null])),
+            $entry, $troop, $battleUi, $graphic ? [$this->readProposedBattlerBindings(), $this->readArenaData()] : null])),
             $this->getPreviewPartyDependencies()];
         if (($this->summonBattlePreviews[$presentation->value]['key'] ?? null) !== $key) {
             // The terminal arena needs no graphical layout, and reads no image.
@@ -3948,7 +3960,7 @@ final class EditorSession
         $graphic = $presentation === EffectPresentation::GRAPHICAL;
         $key = [hash('xxh128', serialize([$asset->id, array_map(static fn(CutsceneAsset $effect): array => $effect->payload(), $effects), $animations,
             $entry, $troop, $battleUi, $binding, $reducedMotion, $targetIndex,
-            $graphic ? $this->readProposedBattlerBindings() : null])), $this->getPreviewPartyDependencies()];
+            $graphic ? [$this->readProposedBattlerBindings(), $this->readArenaData()] : null])), $this->getPreviewPartyDependencies()];
         if (($this->effectBattlePreviews[$presentation->value]['key'] ?? null) !== $key) {
             $catalog = $graphic ? $this->requireBattleLayoutCatalog('preview effects on') : null;
             $this->effectBattlePreviews[$presentation->value] = ['key' => $key, 'preview' => ProjectDirectoryContext::run($this->workspace->projectRoot,
@@ -4196,13 +4208,61 @@ final class EditorSession
         try {
             ConfigStore::put(EnemyStore::class, new EnemyStore());
 
-            $abilities = $this->workspace->getWorldAbilities();
-            $abilities->assertReadable();
-
-            return [new BattleConfig($party, Troop::fromArray($troop['data']), settings: $setup->getBattleSettings($abilities->catalog)), $skills];
+            return [new BattleConfig($party, Troop::fromArray($troop['data']), settings: $this->readBattleTestSettings($setup)), $skills];
         } finally {
             $previousEnemies === null ? ConfigStore::remove(EnemyStore::class) : ConfigStore::put(EnemyStore::class, $previousEnemies);
         }
+    }
+
+    /**
+     * The settings the battle test passes its battle, as the Engine writes
+     * them ({@see BattleTestSetup::getBattleSettings()}): its arena,
+     * encounter terrain, opening and members' story facts.
+     *
+     * @return array<string, mixed>
+     */
+    private function readBattleTestSettings(BattleTestSetup $setup): array
+    {
+        $abilities = $this->workspace->getWorldAbilities();
+        $abilities->assertReadable();
+
+        return $setup->getBattleSettings($abilities->catalog);
+    }
+
+    /**
+     * The battle a battle-bound stage is drawn in, as the battle test draws
+     * it: the arena the Engine resolves from the battle test's settings over
+     * the project's arenas as they stand, unsaved edits included, and the
+     * battle's logical canvas size. The arena is null where the battle test
+     * resolves none, as a battle with no arena has; the Engine's stage
+     * compositor then says what a stage needing one lacks. Resolved again
+     * only when the battle test, its party or the arenas change.
+     *
+     * @return array{arena: ?BattleArenaDefinition, width: int, height: int}
+     * @throws SessionRefusal When the project has no graphical battle, or the battle test cannot be set up.
+     */
+    private function readStageBattle(): array
+    {
+        $entry = $this->readBattleTestEntry();
+        $key = [hash('xxh128', serialize([$entry, $this->readArenaData()])),
+            $this->getPreviewPartyDependencies()];
+        if (($this->stageBattle['key'] ?? null) !== $key) {
+            $catalog = $this->requireBattleLayoutCatalog('preview battle stages on');
+            $arena = ProjectDirectoryContext::run($this->workspace->projectRoot, function () use ($entry, $catalog): ?BattleArenaDefinition {
+                try {
+                    $actors = $this->workspace->actorDatabase->createActorStore($this->workspace->loadSkillCatalog());
+                    $setup = ProjectBattleTest::fromArray($entry)->createSetup($actors, $this->readStartingPartyReferences(), $this->getBattlePartySize());
+                } catch (InvalidArgumentException $invalid) {
+                    throw new SessionRefusal('The battle test cannot be set up: ' . $invalid->getMessage(), previous: $invalid);
+                }
+
+                return $catalog->getArenaForSettings($this->readBattleTestSettings($setup));
+            });
+            // The battle's logical canvas, which every arena's skin shares ({@see \Ichiloto\Engine\Battle\Presentation\BattleCanvasLayout::getForArena()}).
+            $this->stageBattle = ['key' => $key, 'arena' => $arena, 'width' => $catalog->ui->width, 'height' => $catalog->ui->height];
+        }
+
+        return ['arena' => $this->stageBattle['arena'], 'width' => $this->stageBattle['width'], 'height' => $this->stageBattle['height']];
     }
 
     /**
@@ -4901,7 +4961,7 @@ final class EditorSession
             if ($catalog !== null && $bindings !== null) {
                 $catalog = $catalog->bindBattlers(BattlerBindings::getFromArray($bindings, $assets));
             }
-            $arenas = $catalog === null ? null : $this->workspace->catalogs->readData(BattleArenaBindings::FILE)['payload'];
+            $arenas = $catalog === null ? null : $this->readArenaData();
             foreach ($drags as $id => ['ground' => $ground, 'footing' => $footing]) {
                 if (! is_array($arenas) || ! is_array($arenas['arenas'][$id] ?? null)) {
                     continue;
@@ -7034,6 +7094,12 @@ final class EditorSession
         $starting = $this->workspace->getSystemField('startingParty');
 
         return is_array($starting) ? array_values($starting) : [];
+    }
+
+    /** The battle arenas data as a save would write it now, unsaved edits included; null without one. */
+    private function readArenaData(): mixed
+    {
+        return $this->workspace->catalogs->readData(BattleArenaBindings::FILE)['payload'];
     }
 
     /** @return list<array{id: string, name: string}> The battle presentation's arenas; none without one. */

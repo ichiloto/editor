@@ -15,6 +15,7 @@ use Ichiloto\Editor\Validation\EffectValidator;
 use Ichiloto\Engine\Animations\Timelines\EffectPresentation;
 use Ichiloto\Engine\Battle\BattleTurnTimings;
 use Ichiloto\Engine\Battle\Presentation\BattleCommandTimeline;
+use Ichiloto\Engine\Battle\Presentation\BattlePresentationCatalog;
 
 /**
  * An ordinary battle action's staged cut-in: an effect timeline declaring
@@ -22,82 +23,6 @@ use Ichiloto\Engine\Battle\Presentation\BattleCommandTimeline;
  * authored with the same stage rows, selectors and undo as every other
  * stage and admitted by battle. Synthetic fixtures and art only.
  */
-
-/** A synthetic staged source sequence carrying a battle-only cue, so only battle admits it. */
-function battleStageCutInSequence(): array
-{
-    return [
-        'fps' => 12, 'lengthFrames' => 12, 'restFrame' => 5,
-        'stage' => [
-            'canvas' => ['width' => 160, 'height' => 90], 'startFrame' => 0, 'restoreFrame' => 10,
-            'subjects' => [['id' => 'striker', 'position' => ['x' => 80, 'y' => 80], 'size' => ['width' => 40, 'height' => 60],
-                'attachments' => [['id' => 'blade', 'x' => 0.75, 'y' => 0.25]]]],
-            'camera' => [
-                ['id' => 'wide', 'frame' => 0, 'focus' => ['x' => 80, 'y' => 45], 'zoom' => 1],
-                ['id' => 'close', 'frame' => 6, 'focus' => ['x' => 90, 'y' => 40], 'zoom' => 1.5, 'easing' => 'smoothstep'],
-            ],
-            'covers' => [
-                ['id' => 'open', 'frame' => 0, 'color' => 'black', 'opacity' => 1],
-                ['id' => 'clear', 'frame' => 2, 'color' => 'black', 'opacity' => 0],
-                ['id' => 'exit', 'frame' => 11, 'color' => 'white', 'opacity' => 0],
-            ],
-        ],
-        'tracks' => [['id' => 'striker-art', 'type' => 'image', 'anchor' => 'stage',
-            'asset' => 'Graphics/Effects/striker.png', 'sheet' => ['columns' => 1, 'rows' => 1],
-            'placement' => ['subject' => 'striker', 'attachment' => 'blade'],
-            'keyframes' => [['frame' => 1, 'duration' => 9, 'sourceFrame' => 0]]]],
-        'cues' => [['id' => 'rumble', 'frame' => 3, 'type' => 'shake', 'payload' => []]],
-    ];
-}
-
-/**
- * The battle test project whose unarmed attack plays a staged cut-in as its
- * source effect and an ordinary stroke on its target.
- */
-function battleStageProject(bool $paired = false, bool $readOnly = false, bool $bound = true): string
-{
-    $root = summonBattlePreviewProject();
-    $timeline = battleStageCutInSequence();
-    if ($paired) {
-        $timeline = ['presentations' => [
-            'terminal' => ['fps' => 6, 'lengthFrames' => 4, 'tracks' => [['id' => 'callout', 'type' => 'text', 'anchor' => 'caster',
-                'keyframes' => [['frame' => 0, 'duration' => 4, 'content' => '!!', 'position' => ['x' => 0, 'y' => -1]]]]],
-                'cues' => [['id' => 'tap', 'frame' => 1, 'type' => 'playSound', 'payload' => ['sound' => 'tap']]]],
-            'graphical' => $timeline,
-        ]];
-    }
-    @mkdir($root . '/assets/Animations/striking-cut-in', 0o777, true);
-    $literal = var_export($timeline, true);
-    $source = $readOnly ? "\$timeline = {$literal};\nreturn \$timeline;" : "return {$literal};";
-    file_put_contents(battleStagePath($root), "<?php\n// Keep the authored cut-in comment.\n{$source}\n");
-    @mkdir($root . '/assets/Animations/dusk-slash', 0o777, true);
-    file_put_contents($root . '/assets/Animations/dusk-slash/dusk-slash.timeline.php', duskSlashTimeline());
-    @mkdir($root . '/assets/Graphics/Effects', 0o777, true);
-    writeTilesetTestPng($root . '/assets/Graphics/Effects/striker.png', 12, 16);
-    writeTilesetTestPng($root . '/assets/Graphics/Effects/dusk-slash.png', 32, 16);
-    file_put_contents($root . '/assets/Data/animations.php', "<?php\n\nreturn " . var_export([
-        ['id' => 1, 'name' => 'Striking Cut-in', 'roles' => ['attack', 'attack-unarmed'],
-            ...($bound ? ['sourceEffect' => 'striking-cut-in'] : []), 'targetEffect' => 'dusk-slash'],
-    ], true) . ";\n");
-
-    return $root;
-}
-
-function battleStagePath(string $root): string
-{
-    return $root . '/assets/Animations/striking-cut-in/striking-cut-in.timeline.php';
-}
-
-/** @return int The cut-in's place among the effect records. */
-function battleStageIndex(EditorSession $session): int
-{
-    foreach ($session->listDatabaseRecords('cutscenes/effect')['records'] as $index => $label) {
-        if (str_contains(strval($label), 'striking-cut-in')) {
-            return $index;
-        }
-    }
-    throw new RuntimeException('No striking-cut-in effect.');
-}
 
 /** The rows of one frame of the cut-in, by label. */
 function battleStageRows(EditorSession $session, int $index, array $frame = []): array
@@ -251,12 +176,15 @@ it('binds the staged effect through the existing animation selector and plays it
         $asset->compileEffect(EffectPresentation::GRAPHICAL, true));
     expect($plan->hasCinematicStage('source'))->toBeTrue()->and($plan->hasCinematicStage('target'))->toBeFalse();
 
-    // The graphical stage canvas the timeline editor shows uses the same battle admission.
+    // The graphical stage canvas the timeline editor shows uses the same battle admission, on the battle's
+    // canvas over the arena the battle test fights in.
     $compiled = $asset->compileEffect(EffectPresentation::GRAPHICAL, true);
+    $catalog = BattlePresentationCatalog::loadCode($root . '/assets');
     $preview = $session->readCutscenePreview('cutscenes/effect', $index, 4, 24, 3);
     expect($preview['stageCanvasError'])->toBeNull()
         ->and($preview['stageCanvas'])->toBe(EffectPreviewContext::BATTLE->createStage(EffectPresentation::GRAPHICAL)
-            ->renderCanvas($compiled, $root . '/assets', 4, 160, 90)->toArray())
+            ->renderCanvas($compiled, $root . '/assets', 4, $catalog->ui->width, $catalog->ui->height,
+                arena: $catalog->getArenaForSettings([]))->toArray())
         ->and($preview['cues'])->toBe([]);
 });
 
