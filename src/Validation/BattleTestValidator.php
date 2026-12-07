@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ichiloto\Editor\Validation;
 
 use Ichiloto\Editor\Database\EngineDataBootstrap;
+use Ichiloto\Editor\Database\ReferenceCatalog;
 use Ichiloto\Editor\ProjectDirectoryContext;
 use Ichiloto\Editor\ProjectWorkspace;
 use Ichiloto\Engine\Cutscenes\Summons\SummonCutsceneLibrary;
@@ -19,7 +20,8 @@ use Throwable;
  * Checks the battle test a project keeps in system data (the Engine's
  * ProjectBattleTest), by the Engine's own reading and problems: an entry
  * it would not read, a troop the project does not have, an arena the battle
- * presentation does not declare, and a party it could not build. Test
+ * presentation does not declare, an encounter terrain none of the project's
+ * tilesets meet, and a party it could not build. Test
  * settings only: normal play never reads them, so these are warnings; a
  * battle test with such a problem refuses to start until it is fixed.
  */
@@ -60,6 +62,11 @@ final class BattleTestValidator
                 $issues[] = Issue::warning(self::WHERE, sprintf('The battle test arena %s is not one the battle presentation declares.', $arena),
                     'Choose one of its arenas, or none for its default.');
             }
+        }
+        $terrain = $test->setup?->terrain ?? $test->terrain;
+        if ($terrain !== null && !in_array($terrain, new ReferenceCatalog($workspace)->valuesFor(ReferenceCatalog::ENCOUNTER_TERRAINS), true)) {
+            $issues[] = Issue::warning(self::WHERE, sprintf('The battle test terrain %s is not an encounter terrain the project\'s tilesets meet.', $terrain),
+                'Choose one of their encounter terrains, or none for the arena\'s own background.');
         }
         if ($test->setup === null && !isset($test->inventory)) {
             return $issues;

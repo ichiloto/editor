@@ -6821,9 +6821,10 @@ final class EditorSession
 
     /**
      * The project's battle test as the Battle Test dialog edits it, as RPG
-     * Maker's Troops > Battle Test does: the troop to preselect, the party
-     * and the arena, kept in system data as the Engine's ProjectBattleTest.
-     * With no party set the starting party stands in, as it will in the
+     * Maker's Troops > Battle Test does: the troop to preselect, the party,
+     * the arena and the encounter terrain it is drawn for, kept in system
+     * data as the Engine's ProjectBattleTest. The terrains offered are the
+     * encounter terrains the project's tilesets meet. With no party set the starting party stands in, as it will in the
      * battle, and says so. Each member comes with what it may be given (the
      * Engine's BattleTestChoices, the same as the in-game arena offers) and
      * the setup with the Engine's own problems. Reads the record as it is
@@ -6841,10 +6842,11 @@ final class EditorSession
             'battleTest' => $entry,
             'troops' => array_values(array_map(strval(...), $this->listDatabaseRecords('troops')['records'])),
             'arenas' => $this->readArenaChoices(),
+            'terrains' => new ReferenceCatalog($this->workspace)->valuesFor(ReferenceCatalog::ENCOUNTER_TERRAINS),
             'actors' => array_map(static fn($actor): array => ['id' => $actor->getDefinitionId(), 'name' => $actor->getName()],
                 array_values(array_filter($this->workspace->actorDatabase->getActors(), static fn($actor): bool => $actor->hasDefinitionId()))),
             'maxMembers' => BattleTestSetup::MAX_MEMBERS,
-            'troop' => null, 'arena' => null, 'source' => 'starting party', 'members' => [], 'problems' => [], 'issue' => null,
+            'troop' => null, 'arena' => null, 'terrain' => null, 'source' => 'starting party', 'members' => [], 'problems' => [], 'issue' => null,
         ];
         try {
             $test = ProjectBattleTest::fromArray($entry);
@@ -6861,7 +6863,7 @@ final class EditorSession
             try {
                 $setup = $test->createSetup($actors, $this->readStartingPartyReferences(), $this->workspace->getSystemField('battle.partySize') ?? \Ichiloto\Engine\Entities\Party::BATTLE_SIZE);
             } catch (InvalidArgumentException $invalid) {
-                return [...$view, 'arena' => $test->arena, 'issue' => $invalid->getMessage()];
+                return [...$view, 'arena' => $test->arena, 'terrain' => $test->terrain, 'issue' => $invalid->getMessage()];
             }
             $choices = new BattleTestChoices($actors, $items, new BattleTestLoadoutCatalog($skills, $summons));
             $names = array_column($view['actors'], 'name', 'id');
@@ -6880,7 +6882,7 @@ final class EditorSession
                 $members[] = $described;
             }
 
-            return [...$view, 'arena' => $setup->arena, 'battleSize' => $setup->battleSize, 'members' => $members,
+            return [...$view, 'arena' => $setup->arena, 'terrain' => $setup->terrain, 'battleSize' => $setup->battleSize, 'members' => $members,
                 'problems' => $setup->getProblems($actors, $items, $skills, $summons)];
         });
     }

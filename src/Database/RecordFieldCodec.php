@@ -122,8 +122,9 @@ enum RecordFieldCodec: string
     /**
      * A project's battle test, the Engine's ProjectBattleTest: the troop to
      * preselect, the party (each member's actor, level, equipment and
-     * loadout) and the arena. Stored as the Engine writes it and shown as
-     * one line of JSON; a value the Engine would not read is refused.
+     * loadout), the arena and the encounter terrain it is drawn for. Stored
+     * as the Engine writes it and shown as one line of JSON; a value the
+     * Engine would not read is refused.
      */
     case BATTLE_TEST = 'battle_test';
 
