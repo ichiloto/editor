@@ -24,17 +24,6 @@ use Ichiloto\Engine\Battle\Presentation\BattlePresentationCatalog;
  * stage and admitted by battle. Synthetic fixtures and art only.
  */
 
-/** The rows of one frame of the cut-in, by label. */
-function battleStageRows(EditorSession $session, int $index, array $frame = []): array
-{
-    $rows = [];
-    foreach ($session->readDatabaseRecord('cutscenes/effect', $index, $frame)['rows'] as $row) {
-        $rows[trim($row['label'])] ??= $row;
-    }
-
-    return $rows;
-}
-
 it('admits a staged ordinary action effect through battle, which neither its owned stage nor the field would', function (bool $paired) {
     $root = battleStageProject($paired);
     $asset = CutsceneLibrary::fromProject($root)->find(CutsceneType::EFFECT, 'striking-cut-in');

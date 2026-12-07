@@ -11,45 +11,6 @@ use Ichiloto\Editor\Session\EditorSession;
  * and arena lighting read from that arena. Synthetic fixtures and art only.
  */
 
-/**
- * The battle stage project with its arenas as data: the cave, its default,
- * outdoors and drawing the grove on the underground road, both lit, and the
- * cut-in opening on the arena and cutting to its setting's scenery.
- *
- * @param bool $hasDefault Whether the arenas name a default the battle test falls back to.
- */
-function arenaStageProject(bool $hasDefault = true): string
-{
-    $root = battleStageProject();
-    $battle = $root . '/assets/Data/Presentation/battle.php';
-    file_put_contents($battle, str_replace(
-        ["    arenas: ['arena.road' => \$arena('Road', 'Road.png'), 'arena.cave' => \$arena('Cave', 'Cave.png')],\n", "    defaultArena: 'arena.cave',\n"],
-        ["    arenas: [],\n", ''], (string) file_get_contents($battle)));
-    $lighting = ['ambient' => ['tint' => '#ffffff', 'intensity' => 0.6], 'key' => ['direction' => 225, 'color' => '#ff8040', 'strength' => 0.9]];
-    file_put_contents($root . '/assets/Data/Presentation/arenas.php', "<?php\n\nreturn " . var_export([
-        ...($hasDefault ? ['default' => 'arena.cave'] : []),
-        'arenas' => [
-            'arena.cave' => ['name' => 'Cave', 'background' => ['image' => 'Graphics/Battlebacks/Cave.png'], 'setting' => 'outdoor',
-                'lighting' => $lighting, 'variants' => ['grove' => 'arena.road']],
-            'arena.road' => ['name' => 'Road', 'background' => ['image' => 'Graphics/Battlebacks/Road.png'], 'setting' => 'underground',
-                'lighting' => $lighting],
-        ],
-    ], true) . ";\n");
-    foreach (['Battlebacks/Road', 'Effects/Outdoor', 'Effects/Underground', 'Effects/Indoor'] as $image) {
-        writeTilesetTestPng($root . '/assets/Graphics/' . $image . '.png', 16, 9);
-    }
-    $timeline = battleStageCutInSequence();
-    $timeline['stage']['arenaBackdrops'] = [
-        ['id' => 'opening', 'frame' => 0, 'source' => 'arena'],
-        ['id' => 'scenery', 'frame' => 6, 'source' => 'setting', 'assets' => [
-            'outdoor' => 'Graphics/Effects/Outdoor.png', 'indoor' => 'Graphics/Effects/Indoor.png', 'underground' => 'Graphics/Effects/Underground.png']],
-    ];
-    $timeline['stage']['arenaLightingTracks'] = ['striker-art'];
-    file_put_contents(battleStagePath($root), "<?php\n\nreturn " . var_export($timeline, true) . ";\n");
-
-    return $root;
-}
-
 /** @return array{list<string>, list<string>} The backdrops a stage canvas draws, and the groups its lit tracks are drawn in. */
 function readArenaStage(EditorSession $session, int $frame): array
 {

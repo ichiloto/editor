@@ -3368,14 +3368,14 @@ final class EditorSession
     /**
      * A summon or effect sequence's stage as a timeline editor lays it out: its canvas
      * and the frames it is shown between, each subject with its named points
-     * (where they are in its box), and its camera and cover keys on the
-     * clock, each value with the row key that edits it.
+     * (where they are in its box), and its camera, cover and arena backdrop
+     * keys on the clock, each value with the row key that edits it.
      *
      * @return array<string, mixed>
      */
     private function describeCutsceneStage(string $category, int $index): array
     {
-        $stage = ['subjects' => [], 'camera' => [], 'covers' => []];
+        $stage = ['subjects' => [], 'camera' => [], 'covers' => [], 'backdrops' => []];
         foreach ($this->readDatabaseRecord($category, $index)['rows'] as $row) {
             $name = ['stage.canvas' => 'canvas', 'stage.startFrame' => 'startFrame', 'stage.restoreFrame' => 'restoreFrame'][(string) ($row['key']['field'] ?? '')] ?? null;
             if ($name !== null) {
@@ -3393,7 +3393,8 @@ final class EditorSession
                 $stage['subjects'][(int) $match[1]]['points'][(int) $match[2]][$name . 'Key'] = $row['key'];
             }
         }
-        foreach ([CutsceneSchemas::STAGE_CAMERA_KEY => ['camera', 'camera'], CutsceneSchemas::STAGE_COVERS_KEY => ['cover', 'covers']] as $list => [$prefix, $name]) {
+        foreach ([CutsceneSchemas::STAGE_CAMERA_KEY => ['camera', 'camera'], CutsceneSchemas::STAGE_COVERS_KEY => ['cover', 'covers'],
+            CutsceneSchemas::STAGE_ARENA_BACKDROPS_KEY => ['backdrop', 'backdrops']] as $list => [$prefix, $name]) {
             foreach ($this->readDatabaseRecord($category, $index, [$list])['rows'] as $row) {
                 if (preg_match('/^' . $prefix . '(\d+)(Id|Frame)$/', (string) ($row['key']['field'] ?? ''), $match) === 1) {
                     $stage[$name][(int) $match[1]][strtolower($match[2])] = $match[2] === 'Frame' ? (int) $row['value'] : (string) $row['value'];
@@ -3418,7 +3419,8 @@ final class EditorSession
         return [...$stage,
             'subjects' => array_values(array_map(static fn(array $subject): array => [...$subject, 'points' => array_values($subject['points'] ?? [])], $stage['subjects'])),
             'camera' => array_values($stage['camera']),
-            'covers' => array_values($stage['covers'])];
+            'covers' => array_values($stage['covers']),
+            'backdrops' => array_values($stage['backdrops'])];
     }
 
     /**

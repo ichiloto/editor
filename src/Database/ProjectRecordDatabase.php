@@ -4669,6 +4669,10 @@ final class ProjectRecordDatabase
             }
 
             $commands[$entryIndex] = $written;
+            if ($frameList->orderField !== null && $matches[2] === self::getFieldToken($frameList->orderField)) {
+                // A key moved along its clock takes its place among the others.
+                $commands = $frameList->orderEntries($commands);
+            }
         } else {
             return;
         }
@@ -4698,7 +4702,13 @@ final class ProjectRecordDatabase
         }
 
         $position = $afterIndex === null ? count($commands) : min(count($commands), $afterIndex + 1);
-        array_splice($commands, $position, 0, [$frameList->blank]);
+        $blank = $frameList->getBlank((array) $record->toArray());
+        array_splice($commands, $position, 0, [$blank]);
+        if ($frameList->orderField !== null) {
+            // A list kept in order puts the new entry in its place.
+            $commands = $frameList->orderEntries($commands);
+            $position = (int) array_search($blank, $commands, true);
+        }
         $this->writeFrameCommands($record, $subList ?? $frameList, $framePath, $commands);
 
         return $position;

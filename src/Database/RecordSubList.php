@@ -67,6 +67,8 @@ final readonly class RecordSubList
      * script does.
      * @param RecordSubList|null $extends The list this one reads the entries of, each with more fields
      * ({@see extendWith()}): the samples of a whole-field motion are a battler motion's with a scale.
+     * @param string|null $orderField For a list its runtime reads in ascending order of one integer field (a stage's
+     * keys on its clock): the field, so an entry whose value of it is edited moves to its place among the others.
      */
     public function __construct(
         public string $key,
@@ -96,6 +98,7 @@ final readonly class RecordSubList
         public ?Closure $blankFor = null,
         public bool $isCommandList = false,
         public ?RecordSubList $extends = null,
+        public ?string $orderField = null,
     ) {
     }
 
@@ -252,6 +255,26 @@ final readonly class RecordSubList
         }
 
         return $stored;
+    }
+
+    /**
+     * The entries in the order the list keeps them: ascending by its order field, entries that hold none of it last,
+     * each group as it was; as they are when the list keeps no order.
+     *
+     * @param list<mixed> $entries
+     * @return list<mixed>
+     */
+    public function orderEntries(array $entries): array
+    {
+        if ($this->orderField === null) {
+            return $entries;
+        }
+        $field = $this->orderField;
+        $read = static fn(mixed $entry): ?int => is_array($entry) && is_int($entry[$field] ?? null) ? $entry[$field] : null;
+        // usort is stable, so entries that hold the same value keep their order.
+        usort($entries, static fn(mixed $a, mixed $b): int => [$read($a) === null, $read($a) ?? 0] <=> [$read($b) === null, $read($b) ?? 0]);
+
+        return $entries;
     }
 
     /** @param array<string, mixed> $entry @return array<string, mixed> */

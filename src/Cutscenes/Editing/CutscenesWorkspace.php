@@ -903,8 +903,9 @@ trait CutscenesWorkspace
                 'Playback' => ['playback.defaultSpeed', 'playback.allowSkip', 'playback.loopPreview', 'transitionIn.type', 'transitionIn.durationMs', 'transitionIn.color', 'transitionOut.type', 'transitionOut.durationMs', 'transitionOut.color', 'effectTiming.mode', 'effectTiming.cueId', 'effectTiming.frame', 'targetPresentation.mode', 'targetPresentation.showCasterNameBanner'],
                 'Timeline' => ['formatVersion', 'fps', 'lengthFrames', 'restFrame', 'editor', 'commandListTracks', 'commandListCues'],
                 'Stage' => ['stage.canvas', 'stage.startFrame', 'stage.restoreFrame', 'stage.restFrame', 'stage.background',
+                    'stage.arenaLightingTracks',
                     'commandList' . ucfirst(CutsceneSchemas::STAGE_SUBJECTS_KEY), 'commandList' . ucfirst(CutsceneSchemas::STAGE_CAMERA_KEY),
-                    'commandList' . ucfirst(CutsceneSchemas::STAGE_COVERS_KEY)],
+                    'commandList' . ucfirst(CutsceneSchemas::STAGE_COVERS_KEY), 'commandList' . ucfirst(CutsceneSchemas::STAGE_ARENA_BACKDROPS_KEY)],
             ],
         };
         $byId = [];
