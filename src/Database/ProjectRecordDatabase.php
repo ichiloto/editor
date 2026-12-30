@@ -487,6 +487,10 @@ final class ProjectRecordDatabase
         return $this->records[$index] ?? null;
     }
 
+    private function getFieldSource(ProjectRecord $record): array|object
+    {
+        return $this->settings?->describeSetting($record) ?? $record->toArray();
+    }
     /**
      * A settings file's category lists what its owner offers now: the settings the Engine knows can grow while the
      * project is open (a marker role for a place category just created). The owner keeps each setting's one record,
@@ -737,7 +741,7 @@ final class ProjectRecordDatabase
         $isEditable = $isEditable && $configIssue === null;
         $fields = [];
 
-        foreach ($this->schema->fieldsFor($record->toArray()) as $field) {
+        foreach ($this->schema->fieldsFor($this->getFieldSource($record)) as $field) {
             $fields[] = self::describeEntryChoices($field, self::describeField($field, self::displayValue($field, $record->get($field->key)),
                 $field->key, $isEditable, authored: $record->get($field->key)), (array) $record->toArray(), (array) $record->toArray(),
                 $this->findRecordReferences($record));
@@ -1000,7 +1004,7 @@ final class ProjectRecordDatabase
             }
         }
 
-        foreach ($this->schema->fieldsFor($record->toArray()) as $field) {
+        foreach ($this->schema->fieldsFor($this->getFieldSource($record)) as $field) {
             if ($field->key !== $fieldId || $field->isReadOnly) {
                 continue;
             }
@@ -1140,7 +1144,7 @@ final class ProjectRecordDatabase
         }
 
         $keys = static fn(array $fields): array => array_map(static fn(RecordField $field): string => $field->key, $fields);
-        $offered = $keys($this->schema->fieldsFor($record->toArray()));
+        $offered = $keys($this->schema->fieldsFor($this->getFieldSource($record)));
 
         foreach (array_diff($keys($this->schema->fieldsFor($before)), $offered) as $stale) {
             // A scalar becoming structured still owns its parent value.
@@ -3119,7 +3123,7 @@ final class ProjectRecordDatabase
         foreach ($this->getRecords() as $record) {
             $values = [];
 
-            foreach ($this->schema->fieldsFor($record->toArray()) as $field) {
+            foreach ($this->schema->fieldsFor($this->getFieldSource($record)) as $field) {
                 $values[$field->key] = $record->get($field->key);
             }
 
@@ -4669,6 +4673,10 @@ final class ProjectRecordDatabase
             }
 
             $commands[$entryIndex] = $written;
+            if ($frameList->orderField !== null && $matches[2] === self::getFieldToken($frameList->orderField)) {
+                // A key moved along its clock takes its place among the others.
+                $commands = $frameList->orderEntries($commands);
+            }
         } else {
             return;
         }
@@ -4698,7 +4706,13 @@ final class ProjectRecordDatabase
         }
 
         $position = $afterIndex === null ? count($commands) : min(count($commands), $afterIndex + 1);
-        array_splice($commands, $position, 0, [$frameList->blank]);
+        $blank = $frameList->getBlank((array) $record->toArray());
+        array_splice($commands, $position, 0, [$blank]);
+        if ($frameList->orderField !== null) {
+            // A list kept in order puts the new entry in its place.
+            $commands = $frameList->orderEntries($commands);
+            $position = (int) array_search($blank, $commands, true);
+        }
         $this->writeFrameCommands($record, $subList ?? $frameList, $framePath, $commands);
 
         return $position;

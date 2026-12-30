@@ -43,6 +43,7 @@ use Ichiloto\Engine\Progression\LevelUpRecovery;
 use Ichiloto\Engine\Progression\ProgressionSettings;
 use Ichiloto\Engine\Field\DashSettings;
 use Ichiloto\Engine\Animations\Animation;
+use Ichiloto\Engine\Animations\ActionMovement;
 use Ichiloto\Engine\Animations\AnimationTargetPosition;
 use Ichiloto\Engine\Animations\SourceEffectAnchor;
 use Ichiloto\Editor\Events\ScriptReferenceScope;
@@ -322,11 +323,13 @@ final class RecordSchemaCatalog
      */
     private static function animations(): RecordSchema
     {
+        $flashStepMovements = array_column(array_filter(
+            ActionMovement::cases(), static fn(ActionMovement $movement): bool => $movement->isFlashStep()), 'value');
         $fields = [
             new RecordField('id', 'Id', InputControlType::INTEGER, isReadOnly: true),
             new RecordField('name', 'Name'),
-            new RecordField('movement', 'Movement', options: array_column(\Ichiloto\Engine\Animations\ActionMovement::cases(), 'value'),
-                removeWhenEmpty: true, displayDefault: \Ichiloto\Engine\Animations\ActionMovement::STEP->value),
+            new RecordField('movement', 'Movement', options: array_column(ActionMovement::cases(), 'value'),
+                removeWhenEmpty: true, displayDefault: ActionMovement::STEP->value),
             RecordField::reference('sourceEffect', 'Caster Effect', 'effects', allowsNone: true, noneLabel: '(none)'),
             RecordField::reference('targetEffect', 'Target Effect', 'effects', allowsNone: true, noneLabel: '(none)'),
             new RecordField('targetImpactSeconds', 'Target Impact Delay (Seconds)', InputControlType::FLOAT,
@@ -349,6 +352,8 @@ final class RecordSchemaCatalog
             new RecordField('flashStep.overlapEffectTail', 'Effects Continue During Return',
                 InputControlType::BOOLEAN, removeWhenEmpty: true),
             new RecordField('flashStep.placeTransitOnPoseKeys', 'Hold Position for Each Transit Pose',
+                InputControlType::BOOLEAN, removeWhenEmpty: true),
+            new RecordField('flashStep.useTargetTimelineClock', 'Fit Flash Step Inside Target Timeline',
                 InputControlType::BOOLEAN, removeWhenEmpty: true),
             RecordField::reference('flashStep.wake.image', 'Transit Wake Image', 'png_assets', allowsNone: true),
             new RecordField('flashStep.wake.crop', 'Transit Wake Source Crop', codec: RecordFieldCodec::SOURCE_RECT, removeWhenEmpty: true),
@@ -380,19 +385,18 @@ final class RecordSchemaCatalog
             // A numeric identity: a new animation takes the next free number.
             blank: ['id' => 1, 'name' => 'New Animation'],
             // The caster effect's start is offered once there is a caster effect, or a start authored for one.
-            fieldsFor: static function (array $row) use ($fields, $anchor, $legacy, $flashStep): array {
+            fieldsFor: static function (array $row) use ($fields, $anchor, $legacy, $flashStep, $flashStepMovements): array {
                 $own = isset($row['sourceEffect']) || array_key_exists('sourceEffectAnchor', $row)
                     ? [...array_slice($fields, 0, 4), $anchor, ...array_slice($fields, 4)] : $fields;
-                if (($row['movement'] ?? null) === \Ichiloto\Engine\Animations\ActionMovement::FLASH_STEP->value
-                    || isset($row['flashStep'])) {
+                if (in_array($row['movement'] ?? null, $flashStepMovements, true) || isset($row['flashStep'])) {
                     $own = [...$own, ...$flashStep];
                 }
 
                 return array_key_exists('frames', $row) || array_key_exists('cues', $row) ? [...$own, ...$legacy] : $own;
             },
             saveCheck: self::checkAnimations(...),
-            prepareEdit: static function (array $draft, string $field): array {
-                if ($field === 'movement' && ($draft['movement'] ?? null) !== \Ichiloto\Engine\Animations\ActionMovement::FLASH_STEP->value) {
+            prepareEdit: static function (array $draft, string $field) use ($flashStepMovements): array {
+                if ($field === 'movement' && !in_array($draft['movement'] ?? null, $flashStepMovements, true)) {
                     unset($draft['flashStep']);
                 }
                 if ($field === 'flashStep.wake.image' && !isset($draft['flashStep']['wake']['image'])) {

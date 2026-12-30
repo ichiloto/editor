@@ -6,6 +6,8 @@ use Ichiloto\Editor\Database\BattleArenaFields;
 use Ichiloto\Editor\Database\DatabaseCatalog;
 use Ichiloto\Editor\Session\EditorSession;
 use Ichiloto\Editor\Session\SessionRefusal;
+use Ichiloto\Engine\Battle\Presentation\BattleArenaBindings;
+use Ichiloto\Engine\Battle\Presentation\BattleArenaSetting;
 use Ichiloto\Engine\Entities\Enemies\EnemyHabitat;
 
 /**
@@ -208,4 +210,97 @@ it('previews a footing as its corner is dragged, read as authored footing, witho
         ->and($session->listUnsavedChanges())->toBe([])
         ->and((string) file_get_contents($path))->toBe($before)
         ->and(fn() => $session->readArenaPreview(0, footing: ['land' => [['x' => 1, 'y' => 1]]]))->toThrow(SessionRefusal::class);
+});
+
+/** Applies each value to the first arena's row of that field, in order. */
+function applyArenaRows(EditorSession $session, array $values): void
+{
+    foreach ($values as $field => $value) {
+        $session->applyDatabaseRecord(BattleArenaFields::CATEGORY, 0, findArenaRow($session, 0, $field)['key'], $value);
+    }
+}
+
+it('chooses an arena\'s setting among the Engine\'s settings, clears it to none, and undoes each choice', function () {
+    [, $path, $session] = createBattleArenaProject();
+    $row = findArenaRow($session, 0, 'setting');
+    expect($row['kind'])->toBe('options')
+        ->and($row['options'])->toContain('outdoor', 'indoor', 'underground')
+        ->and($row['value'])->toBe('(no setting)');
+
+    applyArenaRows($session, ['setting' => 'underground']);
+    $session->saveDatabase(BattleArenaFields::CATEGORY);
+    expect((require $path)['arenas']['arena.road']['setting'])->toBe('underground')
+        ->and((string) file_get_contents($path))->toContain('// Each background and where its ground begins.')
+        ->and(BattleArenaBindings::getFromArray(require $path)->getDefinitions(1600, 900)['arena.road']->setting)
+        ->toBe(BattleArenaSetting::UNDERGROUND);
+
+    applyArenaRows($session, ['setting' => '']);
+    expect(findArenaRow($session, 0, 'setting')['value'])->toBe('(no setting)');
+    $session->undo();
+    expect(findArenaRow($session, 0, 'setting')['value'])->toBe('underground');
+    $session->redo();
+    $session->saveDatabase(BattleArenaFields::CATEGORY);
+    expect((require $path)['arenas']['arena.road'])->not->toHaveKey('setting');
+});
+
+it('lights an arena with ambient and key light, keeps a key light from the right, and removes each light as it is cleared', function () {
+    [, $path, $session] = createBattleArenaProject();
+    expect(findArenaRow($session, 0, 'lighting.ambient.tint')['value'])->toBe('(no ambient light)')
+        ->and(findArenaRow($session, 0, 'lighting.key.direction')['value'])->toBe('(no key light)');
+
+    applyArenaRows($session, ['lighting.ambient.tint' => '#c0deff', 'lighting.ambient.intensity' => '0.25',
+        'lighting.key.direction' => '0', 'lighting.key.color' => '#fff5dd', 'lighting.key.strength' => '0.75']);
+    $session->saveDatabase(BattleArenaFields::CATEGORY);
+    $lighting = BattleArenaBindings::getFromArray(require $path)->getDefinitions(1600, 900)['arena.road']->lighting;
+    expect((require $path)['arenas']['arena.road']['lighting'])->toEqual(['ambient' => ['tint' => '#c0deff', 'intensity' => 0.25],
+            'key' => ['direction' => 0, 'color' => '#fff5dd', 'strength' => 0.75]])
+        ->and($lighting?->ambient)->toBe(['tint' => '#c0deff', 'intensity' => 0.25])
+        ->and($lighting?->key)->toBe(['direction' => 0.0, 'color' => '#fff5dd', 'strength' => 0.75])
+        ->and((string) file_get_contents($path))->toContain('// Each background and where its ground begins.');
+
+    applyArenaRows($session, ['lighting.key.direction' => '', 'lighting.key.color' => '', 'lighting.key.strength' => '']);
+    $session->saveDatabase(BattleArenaFields::CATEGORY);
+    expect((require $path)['arenas']['arena.road']['lighting'])->toEqual(['ambient' => ['tint' => '#c0deff', 'intensity' => 0.25]]);
+
+    applyArenaRows($session, ['lighting.ambient.tint' => '', 'lighting.ambient.intensity' => '']);
+    $session->saveDatabase(BattleArenaFields::CATEGORY);
+    expect((require $path)['arenas']['arena.road'])->not->toHaveKey('lighting');
+
+    $session->undo();
+    $session->undo();
+    expect(findArenaRow($session, 0, 'lighting.ambient.tint')['value'])->toBe('#c0deff')
+        ->and(findArenaRow($session, 0, 'lighting.ambient.intensity')['value'])->toBe('0.25');
+});
+
+it('refuses a half-written light or a setting the battle does not know with the Engine\'s reason, before anything is written', function () {
+    [, $path, $session] = createBattleArenaProject();
+    $file = (string) file_get_contents($path);
+    $refusal = static function (array $values) use ($session, $path, $file): string {
+        $before = $session->listUnsavedChanges();
+        applyArenaRows($session, $values);
+        try {
+            $session->saveDatabase(BattleArenaFields::CATEGORY);
+        } catch (SessionRefusal $refused) {
+            expect(file_get_contents($path))->toBe($file);
+
+            return $refused->getMessage();
+        } finally {
+            foreach ($values as $ignored) {
+                $session->undo();
+            }
+            expect($session->listUnsavedChanges())->toBe($before);
+        }
+
+        throw new RuntimeException('The save was not refused.');
+    };
+
+    expect($refusal(['lighting.key.direction' => '90']))->toContain('arenas.arena.road.lighting: expected ambient light')
+        ->and($refusal(['lighting.ambient.tint' => '#102030']))->toContain('arenas.arena.road.lighting.ambient: expected tint, intensity')
+        ->and($refusal(['lighting.ambient.tint' => '#102030', 'lighting.ambient.intensity' => '1.5']))
+        ->toContain('arenas.arena.road.lighting.ambient.intensity')
+        ->and($refusal(['lighting.ambient.tint' => '#102030', 'lighting.ambient.intensity' => '0.5', 'lighting.key.direction' => '360',
+            'lighting.key.color' => '#ffffff', 'lighting.key.strength' => '1']))->toContain('arenas.arena.road.lighting.key.direction')
+        ->and($refusal(['lighting.ambient.tint' => 'grey', 'lighting.ambient.intensity' => '0.5']))
+        ->toContain('arenas.arena.road.lighting.ambient.tint')
+        ->and($refusal(['setting' => 'cavern']))->toContain('arenas.arena.road.setting');
 });

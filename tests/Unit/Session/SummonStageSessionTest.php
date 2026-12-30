@@ -146,6 +146,7 @@ it('describes the stage for a timeline editor: subjects with their boxes and poi
         ->and($timeline['stage']['camera'])->toHaveCount(1)
         ->and($timeline['stage']['camera'][0])->toMatchArray(['id' => 'initial', 'frame' => 0])
         ->and($timeline['stage']['covers'])->toBe([])
+        ->and($timeline['stage']['backdrops'])->toBe([])
         ->and($timeline['tracks'][0]['art'])->toMatchArray(['anchor' => 'stage', 'subject' => 'subject',
             'placement' => ['position' => ['x' => 0.0, 'y' => 0.0], 'size' => null, 'pivot' => ['x' => 0.5, 'y' => 0.5]]])
         ->and($timeline['tracks'][0]['art'])->not->toHaveKey('attachmentOptions')
@@ -262,4 +263,23 @@ it('authors arena effect timing on a staged summon through the same validator, r
     $apply('Effect Frame', (string) $restore);
     expect($session->saveAll()['failures'])->toBe([])
         ->and((require $data)['effectTiming'])->toMatchArray(['mode' => 'arena', 'frame' => $restore]);
+});
+
+it('describes a stage\'s arena backdrop keys on the clock, and names its stage image tracks for arena lighting', function () {
+    $session = EditorSession::open(stagedSummonProject());
+    $session->selectCutscenePresentation('cutscenes/summon', 0, 'graphical');
+    $session->setCutsceneStage('cutscenes/summon', 0, true);
+    $record = ['category' => 'cutscenes/summon', 'index' => 0];
+    expect($session->listReferences(null, 'stage_image_tracks', $record))->toBe([]);
+
+    $session->applyDatabaseRecord('cutscenes/summon', 0, stageRows($session, ['tracks'])['Track 1 Anchor']['key'], 'stage');
+    $session->addDatabaseItem('cutscenes/summon', 0, ['frame' => ['stage.arenaBackdrops']]);
+    $session->addDatabaseItem('cutscenes/summon', 0, ['frame' => ['stage.arenaBackdrops']]);
+    $backdrops = $session->describeCutsceneTimeline('cutscenes/summon', 0)['stage']['backdrops'];
+
+    expect(array_column($session->listReferences(null, 'stage_image_tracks', $record), 'value'))->toBe(['wisp-art'])
+        ->and($backdrops)->toHaveCount(2)
+        ->and($backdrops[0])->toMatchArray(['id' => 'backdrop', 'frame' => 0])
+        ->and($backdrops[1])->toMatchArray(['id' => 'backdrop-2', 'frame' => 1])
+        ->and($backdrops[1]['frameKey']['field'])->toBe('backdrop1Frame');
 });

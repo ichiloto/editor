@@ -462,6 +462,7 @@ require_once __DIR__ . '/Support/BattleEntryFixtures.php';
 require_once __DIR__ . '/Support/MapMetadataFixtures.php';
 
 require_once __DIR__ . '/Support/BattleFormationFixtures.php';
+require_once __DIR__ . '/Support/BattleStageFixtures.php';
 require_once __DIR__ . '/Support/GroundSpanStripFixtures.php';
 require_once __DIR__ . '/Support/IndicatorPathFixtures.php';
 require_once __DIR__ . '/Support/CanvasGroupScaleFixtures.php';

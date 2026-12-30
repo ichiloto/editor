@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ichiloto\Editor\Database;
 
+use Closure;
 use Ichiloto\Engine\Events\Interpreter\Commands\ScriptCommandCatalog;
 use Ichiloto\Editor\Cutscenes\CutsceneAsset;
 use Ichiloto\Editor\Events\CommandMapContext;
@@ -17,6 +18,7 @@ use Ichiloto\Engine\Animations\Timelines\EffectAnchorLifetime;
 use Ichiloto\Engine\Animations\Timelines\EffectCadence;
 use Ichiloto\Engine\Animations\Timelines\EffectFacingTarget;
 use Ichiloto\Engine\Animations\Timelines\EffectFlightContact;
+use Ichiloto\Engine\Animations\Timelines\EffectFlightMode;
 use Ichiloto\Engine\Animations\Timelines\EffectFlightRoute;
 use Ichiloto\Engine\Animations\Timelines\EffectGroundSpan;
 use Ichiloto\Engine\Battle\Presentation\TerminalBattleContacts;
@@ -28,9 +30,11 @@ use Ichiloto\Engine\Animations\Timelines\EffectImageDepth;
 use Ichiloto\Engine\Animations\Timelines\EffectPoseClock;
 use Ichiloto\Engine\Rendering\Presentation\Canvas\CanvasImageFit;
 use Ichiloto\Engine\Animations\Timelines\EffectTimelineLibrary;
+use Ichiloto\Engine\Battle\Presentation\BattleArenaSetting;
 use Ichiloto\Engine\Battle\Presentation\BattleContactDirection;
 use Ichiloto\Engine\Battle\Presentation\BattleTargetContactSequence;
 use Ichiloto\Engine\Cutscenes\Cinematics\CinematicCommandSchema;
+use Ichiloto\Engine\Cutscenes\Presentation\CinematicArenaBackdropSource;
 use Ichiloto\Engine\Cutscenes\Presentation\CinematicStage;
 use Ichiloto\Engine\Events\Interpreter\EventCommandRequirements;
 use Ichiloto\Engine\Events\Interpreter\EventScriptContext;
@@ -94,6 +98,15 @@ final class CutsceneSchemas
 
     /** The payload key a summon stage's cover keys are edited under. */
     public const string STAGE_COVERS_KEY = 'stage.covers';
+
+    /** The payload key a battle stage's arena backdrop keys are edited under. */
+    public const string STAGE_ARENA_BACKDROPS_KEY = 'stage.arenaBackdrops';
+
+    /** The lists every stage is edited through, each opened as a frame. */
+    private const array STAGE_LISTS = [self::STAGE_SUBJECTS_KEY, self::STAGE_CAMERA_KEY, self::STAGE_COVERS_KEY];
+
+    /** The battle-owned stage key whose tracks take the arena's light. */
+    private const string STAGE_ARENA_LIGHTING_KEY = 'stage.arenaLightingTracks';
 
     public const string RANGE_TIMING_KEYS = 'rangeTiming.keys';
 
@@ -279,13 +292,16 @@ final class CutsceneSchemas
                 self::STAGE_SUBJECTS_KEY => self::stageSubjectList(),
                 self::STAGE_CAMERA_KEY => self::stageCameraList(),
                 self::STAGE_COVERS_KEY => self::stageCoverList(),
+                self::STAGE_ARENA_BACKDROPS_KEY => self::stageArenaBackdropList(),
                 ...($graphical ? [self::REDUCED_MOTION_SAMPLES_KEY => self::reducedMotionSampleList()] : []),
             ],
             // A sequence with a stage edits it as rows and lists of its own.
-            fieldsFor: static fn(array $payload): array => is_array($payload['stage'] ?? null) ? [...$fields, ...self::stageFields()] : $fields,
+            // A summon plays in battle, so its stage always offers the arena's backdrops and light.
+            fieldsFor: static fn(array $payload): array => is_array($payload['stage'] ?? null)
+                ? [...$fields, ...self::stageFields(), self::stageArenaLightingField()] : $fields,
             commandListsFor: static fn(array $payload): array => [
                 self::TRACKS_KEY, self::CUES_KEY,
-                ...(is_array($payload['stage'] ?? null) ? [self::STAGE_SUBJECTS_KEY, self::STAGE_CAMERA_KEY, self::STAGE_COVERS_KEY] : []),
+                ...(is_array($payload['stage'] ?? null) ? [...self::STAGE_LISTS, self::STAGE_ARENA_BACKDROPS_KEY] : []),
                 ...($graphical && self::offersReducedMotionSamples($payload) ? [self::REDUCED_MOTION_SAMPLES_KEY] : []),
             ],
         );
@@ -357,7 +373,9 @@ final class CutsceneSchemas
     /**
      * A summon's graphical stage: its own canvas in stage units, the frames
      * it is shown from and until the arena returns, and what it is drawn on.
-     * Its subjects, camera keys and cover keys are lists opened as frames.
+     * Its subjects, camera and cover keys are lists opened as frames. A stage
+     * battle plays also has {@see stageArenaLightingField()} and
+     * {@see stageArenaBackdropList()}.
      *
      * @return list<RecordField>
      */
@@ -372,6 +390,29 @@ final class CutsceneSchemas
             // black, white or #RRGGBB, as cover colours are written.
             new RecordField('stage.background', 'Stage Background', removeWhenEmpty: true, displayDefault: 'black'),
         ];
+    }
+
+    /** A battle stage's image tracks that take the resolved arena's scene light; self-lit art is left out. */
+    public static function stageArenaLightingField(): RecordField
+    {
+        return new RecordField(self::STAGE_ARENA_LIGHTING_KEY, 'Stage Arena Lighting Tracks', codec: RecordFieldCodec::CSV_LIST,
+            removeWhenEmpty: true, reference: ReferenceCatalog::STAGE_IMAGE_TRACKS);
+    }
+
+    /**
+     * Whether an effect's stage offers a battle-owned key: when battle plays the stage, by the rule given, or when the
+     * stage holds the key, so data a standalone stage refuses can be seen and removed.
+     *
+     * @param string $stageKey The key within the stage (`arenaBackdrops`).
+     * @param (Closure(string): bool)|null $playsStageInBattle Whether battle plays the stage of the effect of an id.
+     */
+    private static function offersArenaStageKey(array $payload, string $stageKey, ?Closure $playsStageInBattle): bool
+    {
+        $stage = $payload['stage'] ?? null;
+
+        return is_array($stage) && (array_key_exists($stageKey, $stage)
+            || ($playsStageInBattle !== null && is_string($payload[CutsceneAsset::ORIGIN_KEY] ?? null)
+                && $playsStageInBattle($payload[CutsceneAsset::ORIGIN_KEY])));
     }
 
     /**
@@ -461,6 +502,54 @@ final class CutsceneSchemas
             blank: ['id' => 'cover', 'frame' => 0, 'color' => 'black', 'opacity' => 1],
             heading: 'Stage Covers',
             removeWhenEmpty: true,
+        );
+    }
+
+    /**
+     * A battle stage's backdrop keys, in frame order from the stage's start
+     * frame: each holds until the next key or the restore frame, and draws
+     * the battle's resolved arena, or the artwork its arena's setting
+     * (outdoor, indoor or underground) chooses.
+     */
+    public static function stageArenaBackdropList(): RecordSubList
+    {
+        $assets = array_map(static fn(BattleArenaSetting $setting): RecordField => RecordField::reference('assets.' . $setting->value,
+            ucfirst($setting->value) . ' Image', 'png_assets', allowsNone: true, noneLabel: '(none)'), BattleArenaSetting::cases());
+
+        return new RecordSubList(
+            key: self::STAGE_ARENA_BACKDROPS_KEY,
+            prefix: 'backdrop',
+            singular: 'backdrop key',
+            fields: [
+                new RecordField('id', 'Id'),
+                new RecordField('frame', 'Frame', InputControlType::INTEGER),
+                new RecordField('source', 'Source', options: array_column(CinematicArenaBackdropSource::cases(), 'value')),
+            ],
+            blank: ['id' => 'backdrop', 'frame' => 0, 'source' => CinematicArenaBackdropSource::ARENA->value],
+            // A setting key draws its artwork; an arena key draws the arena itself, so it reads none.
+            variants: [CinematicArenaBackdropSource::ARENA->value => [], CinematicArenaBackdropSource::SETTING->value => $assets],
+            variantKey: 'source',
+            heading: 'Stage Arena Backdrops',
+            removeWhenEmpty: true,
+            orderField: 'frame',
+            // Clearing a key's last image leaves no empty map behind.
+            prepareEdit: static function (array $entry): array {
+                if (($entry['assets'] ?? null) === []) { unset($entry['assets']); }
+
+                return $entry;
+            },
+            // The first key opens the stage; each later one starts after the last, under an id of its own.
+            blankFor: static function (array $record): array {
+                $keys = is_array($record['stage']['arenaBackdrops'] ?? null) ? array_values($record['stage']['arenaBackdrops']) : [];
+                $last = $keys === [] ? null : $keys[array_key_last($keys)];
+                $ids = array_column(array_filter($keys, is_array(...)), 'id');
+                $id = 'backdrop';
+                for ($number = 2; in_array($id, $ids, true); $number++) { $id = 'backdrop-' . $number; }
+
+                return ['id' => $id, 'frame' => is_array($last) && is_int($last['frame'] ?? null) ? $last['frame'] + 1
+                    : (is_int($record['stage']['startFrame'] ?? null) ? $record['stage']['startFrame'] : 0),
+                    'source' => CinematicArenaBackdropSource::ARENA->value];
+            },
         );
     }
 
@@ -831,7 +920,11 @@ final class CutsceneSchemas
      * effect; validation says where
      * an effect is used that refuses them.
      */
-    public static function effects(bool $graphical = false): RecordSchema
+    /**
+     * @param (Closure(string): bool)|null $playsStageInBattle Whether battle plays the stage of the effect of an id, so
+     *     it offers the arena's backdrops and light; without it, an effect's stage offers only those it holds.
+     */
+    public static function effects(bool $graphical = false, ?Closure $playsStageInBattle = null): RecordSchema
     {
         $contactField = TerminalBattleContacts::FIELD;
         $intervalField = $contactField . '.intervalFrames';
@@ -923,6 +1016,7 @@ final class CutsceneSchemas
                     self::STAGE_SUBJECTS_KEY => self::stageSubjectList(),
                     self::STAGE_CAMERA_KEY => self::stageCameraList(),
                     self::STAGE_COVERS_KEY => self::stageCoverList(),
+                    self::STAGE_ARENA_BACKDROPS_KEY => self::stageArenaBackdropList(),
                     self::RANGE_TIMING_KEYS => new RecordSubList(
                         key: self::RANGE_TIMING_KEYS, prefix: 'rangeKey', singular: 'range timing key',
                         fields: [
@@ -939,6 +1033,8 @@ final class CutsceneSchemas
             fieldsFor: static fn(array $payload): array => [
                 ...$fields,
                 ...($graphical && is_array($payload['stage'] ?? null) ? self::stageFields() : []),
+                ...($graphical && self::offersArenaStageKey($payload, 'arenaLightingTracks', $playsStageInBattle)
+                    ? [self::stageArenaLightingField()] : []),
                 ...($graphical && ($payload[CutsceneAsset::SEQUENCE_KEY] ?? null) !== EffectPresentation::TERMINAL->value
                     ? [...$graphicalContactFields,
                         ...(($payload[$graphicalContact][BattleTargetContactSequence::RESULT_FIELD] ?? false) === true
@@ -969,7 +1065,8 @@ final class CutsceneSchemas
             commandListsFor: static fn(array $payload): array => [
                 self::TRACKS_KEY, self::CUES_KEY,
                 ...($graphical ? (is_array($payload['stage'] ?? null)
-                    ? [self::STAGE_SUBJECTS_KEY, self::STAGE_CAMERA_KEY, self::STAGE_COVERS_KEY] : [self::RANGE_TIMING_KEYS]) : []),
+                    ? [...self::STAGE_LISTS, ...(self::offersArenaStageKey($payload, 'arenaBackdrops', $playsStageInBattle)
+                        ? [self::STAGE_ARENA_BACKDROPS_KEY] : [])] : [self::RANGE_TIMING_KEYS]) : []),
                 ...($graphical && self::offersReducedMotionSamples($payload) ? [self::REDUCED_MOTION_SAMPLES_KEY] : []),
             ],
         );
@@ -1031,6 +1128,8 @@ final class CutsceneSchemas
             'shake' => $anchors,
             ...(!$graphical ? [$glyphLane => [
                 new RecordField('facing', 'Facing', options: ['west', 'east']),
+                new RecordField('route', 'Lane Route', options: ['', EffectFlightRoute::HORIZONTAL_EXIT->value],
+                    removeWhenEmpty: true, displayDefault: 'Selected group'),
             ]] : []),
             // A whole-field motion has no subject: its samples are all it holds.
             ...($graphical ? ['trail' => self::battleTrailFields(), 'tether' => self::battleTetherFields(), self::FIELD_MOTION_TRACK => [],
@@ -1188,6 +1287,8 @@ final class CutsceneSchemas
                 new RecordField('flight.arrivalFrame', 'Arrival Frame', InputControlType::INTEGER, removeWhenEmpty: true, displayDefault: '(omitted)'),
                 ...($trail ? [] : [new RecordField('flight.holdFrame', 'Hold Frame', InputControlType::INTEGER,
                     removeWhenEmpty: true, displayDefault: '(omitted)')]),
+                ...($trail ? [] : [new RecordField('flight.mode', 'Flight Mode', options: ['', ...array_column(EffectFlightMode::cases(), 'value')],
+                    removeWhenEmpty: true, displayDefault: EffectFlightMode::PROJECTILE->value)]),
                 new RecordField('flight.route', 'Flight Route', options: ['', ...array_column(EffectFlightRoute::cases(), 'value')],
                     removeWhenEmpty: true, displayDefault: EffectFlightRoute::WAYPOINTS->value),
                 new RecordField('flight.contact', 'Straight Flight Contact', options: ['', ...array_column(EffectFlightContact::cases(), 'value')],

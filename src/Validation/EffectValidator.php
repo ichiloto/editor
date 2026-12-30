@@ -13,6 +13,7 @@ use Ichiloto\Editor\ProjectConfig;
 use Ichiloto\Editor\ProjectWorkspace;
 use Ichiloto\Editor\Database\ReferenceCatalog;
 use Ichiloto\Editor\Events\ScriptCommandUses;
+use Ichiloto\Editor\Progression\TutorialFields;
 use Ichiloto\Engine\Animations\Field\FieldEffectManager;
 use Ichiloto\Engine\Animations\SourceEffectAnchor;
 use Ichiloto\Engine\Battle\BattleTurnTimings;
@@ -22,6 +23,7 @@ use Ichiloto\Engine\Animations\Timelines\EffectPresentation;
 use Ichiloto\Engine\Animations\Timelines\EffectTimelineLibrary;
 use Ichiloto\Engine\Cutscenes\Presentation\PartyStageSelection;
 use Ichiloto\Engine\Events\Interpreter\Commands\ScriptCommandReference;
+use Ichiloto\Engine\Progression\TutorialCatalog;
 use Ichiloto\Engine\Rendering\Tilesets\Tileset;
 use Throwable;
 
@@ -235,9 +237,9 @@ final class EffectValidator
      * Returns where the project plays each effect, by context: battle
      * animations' source and target effects in battle; the field
      * presentation's cues and action prompt, maps' field effects and tileset
-     * pieces' effects on the field; the rest stage of Sleep events, `inn`
-     * commands at any depth and the project's default inn presentation; and
-     * the effects battle conditions play, by group.
+     * pieces' effects on the field; the stages played on their own (rest
+     * stages, field stage commands and the Records Guide's tutorial
+     * demonstrations); and the effects battle conditions play, by group.
      *
      * @param Issue[] $issues Receives what could not be read.
      * @return array<string, array{battle?: list<string>, field?: list<string>, stage?: list<string>, 'condition:states'?: list<string>, 'condition:statStages'?: list<string>, 'condition:interceptions'?: list<string>}>
@@ -333,10 +335,12 @@ final class EffectValidator
     }
 
     /**
-     * Returns where each rest stage timeline is named, as InnOffer reads it:
-     * a Sleep event's data, an `inn` command at any depth of a map event,
-     * event script or cinematic, and config's graphics.inn.presentation for
-     * an inn naming none.
+     * Returns where each timeline played as a stage of its own is named: as
+     * InnOffer reads rest stages, a Sleep event's data, an `inn` command at
+     * any depth of a map event, event script or cinematic, and config's
+     * graphics.inn.presentation for an inn naming none; every other script
+     * command field naming a stage timeline; and each tutorial's Records
+     * Guide demonstration.
      *
      * @param Issue[] $issues
      * @param-out Issue[] $issues
@@ -391,6 +395,10 @@ final class EffectValidator
                 }
             });
         $name($workspace->config?->getRecord(ProjectConfig::INN_PRESENTATION)->get('value'), 'config.php: ' . ProjectConfig::INN_PRESENTATION);
+        // The Records Guide plays a tutorial's demonstration as a stage of its own.
+        foreach ($workspace->getRecordDatabase(TutorialFields::CATEGORY)?->getRecords() ?? [] as $tutorial) {
+            $name($tutorial->get('demo'), sprintf('assets/%s: tutorial %s Demonstration', TutorialCatalog::FILE, strval($tutorial->get('id'))));
+        }
 
         return array_map(static fn(array $places): array => array_values(array_unique($places)), $uses);
     }

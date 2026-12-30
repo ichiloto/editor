@@ -39,10 +39,32 @@ final class CutsceneLibrary
 {
     private ?ReferenceCatalog $authoringReferences = null;
 
+    /** @var (\Closure(CutsceneAsset): bool)|null Whether battle plays an effect's stage, by the project's uses. */
+    private ?\Closure $stagePlayedInBattle = null;
+
     public function useAuthoringReferences(ReferenceCatalog $references): void
     {
         $this->authoringReferences = $references;
         foreach ($this->databases as $database) { $database->useAuthoringReferences($references); }
+    }
+
+    /**
+     * Gives the rule that says whether battle plays an effect's stage, which the project's uses decide: only such a
+     * stage is offered the arena's backdrops and light, which the Engine refuses on a stage its caller owns.
+     *
+     * @param \Closure(CutsceneAsset): bool $rule
+     */
+    public function useStagePlayedInBattle(\Closure $rule): void
+    {
+        $this->stagePlayedInBattle = $rule;
+    }
+
+    /** Whether battle plays the stage of the effect of an id, as the rule given says; never without one. */
+    private function isStagePlayedInBattle(string $effectId): bool
+    {
+        $asset = $this->find(CutsceneType::EFFECT, $effectId);
+
+        return $asset !== null && $this->stagePlayedInBattle !== null && ($this->stagePlayedInBattle)($asset);
     }
     /**
      * @var array<string, CutsceneAsset[]> Assets by type value, in list order.
@@ -454,7 +476,7 @@ final class CutsceneLibrary
         return match ($type) {
             CutsceneType::CINEMATIC => \Ichiloto\Editor\Database\CutsceneSchemas::cinematics($graphical, $this->scriptCommands),
             CutsceneType::SUMMON => \Ichiloto\Editor\Database\CutsceneSchemas::summons($graphical),
-            CutsceneType::EFFECT => \Ichiloto\Editor\Database\CutsceneSchemas::effects($graphical),
+            CutsceneType::EFFECT => \Ichiloto\Editor\Database\CutsceneSchemas::effects($graphical, $this->isStagePlayedInBattle(...)),
         };
     }
 

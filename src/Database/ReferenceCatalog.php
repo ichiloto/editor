@@ -22,6 +22,7 @@ use Ichiloto\Editor\Dialogue\DialogueSpeakerFields;
 use Ichiloto\Engine\Messaging\Dialogue\Presentation\DialoguePresentationCatalog;
 use Ichiloto\Editor\ProjectWorkspace;
 use Ichiloto\Engine\Animations\Field\FieldPresentationCatalog;
+use Ichiloto\Engine\Animations\Timelines\EffectTimelineValidator;
 use Ichiloto\Engine\Progress\Knowledge\KnowledgeRecordType;
 use Ichiloto\Engine\Rendering\Presentation\Text\ProjectTextCatalog;
 use Ichiloto\Engine\Animations\Timelines\CompiledEffectTimeline;
@@ -74,6 +75,9 @@ final class ReferenceCatalog
     /** The current effect's caster-attached projectile image tracks. */
     public const string EFFECT_FLIGHT_TRACKS = 'effect_flight_tracks';
     public const string EFFECT_GRAPHICAL_CONTACT_TRACKS = 'effect_graphical_contact_tracks';
+
+    /** The image tracks on the current summon's or effect's stage, which its arena lighting may name. */
+    public const string STAGE_IMAGE_TRACKS = 'stage_image_tracks';
 
     /** Terminal tracks on the current effect that the Engine can stage per selected recipient. */
     public const string EFFECT_TERMINAL_CONTACT_TRACKS = 'effect_terminal_contact_tracks';
@@ -229,6 +233,7 @@ final class ReferenceCatalog
         self::EFFECT_TERMINAL_CONTACT_TRACKS,
         'stage_subjects',
         'stage_attachments',
+        self::STAGE_IMAGE_TRACKS,
         self::BATTLE_POSE_POINTS,
         'event_markers',
         'tilesets',
@@ -475,6 +480,7 @@ final class ReferenceCatalog
             // named point on them (each image picks one on its own subject).
             'stage_subjects' => array_keys($this->getStageSubjects()),
             'stage_attachments' => array_keys($this->getStageAttachments()),
+            self::STAGE_IMAGE_TRACKS => $this->getStageImageTrackIds(),
             self::BATTLE_POSE_POINTS => array_map(strval(...), array_keys($this->getBattlePosePointLabels())),
             'event_markers' => $this->getSubjectMap()?->getEventMarkers() ?? [],
             // A map's kind is one of the project's tilesets, by file stem.
@@ -1284,6 +1290,20 @@ final class ReferenceCatalog
 
         $tracks = array_filter((array) ($this->currentCutscene->payload()[CutsceneSchemas::TRACKS_KEY] ?? []),
             BattleTargetContactSequence::canUseTrack(...));
+
+        return array_values(array_map(static fn(array $track): string => $track['id'], $tracks));
+    }
+
+    /** @return list<string> */
+    private function getStageImageTrackIds(): array
+    {
+        if (! in_array($this->currentCutscene?->type, [CutsceneType::SUMMON, CutsceneType::EFFECT], true)) {
+            return [];
+        }
+
+        $tracks = array_filter((array) ($this->currentCutscene->payload()[CutsceneSchemas::TRACKS_KEY] ?? []),
+            // The Engine's own rule, which its compiler applies to the tracks arena lighting names.
+            static fn(mixed $track): bool => EffectTimelineValidator::isStageImageTrack($track) && is_string($track['id'] ?? null));
 
         return array_values(array_map(static fn(array $track): string => $track['id'], $tracks));
     }

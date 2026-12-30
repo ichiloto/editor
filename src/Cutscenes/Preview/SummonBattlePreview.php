@@ -88,10 +88,12 @@ final class SummonBattlePreview
             throw new InvalidArgumentException(sprintf('%s has no one to target in the battle test.', $definition->name));
         }
         $timings = $pacing->getTurnTimings($action);
+        $poses = $presentation === EffectPresentation::GRAPHICAL ? ($catalog?->actorPoses[$caster->actorId] ?? null) : null;
+        $hasStepArtwork = $poses?->getPose(BattlePoseRole::WALK) !== null || $poses?->getPose(BattlePoseRole::WALK_RETURN) !== null;
         $plan = $presentation === EffectPresentation::TERMINAL
             ? new BattleCommandTimeline($timings, target: $terminal, targetCount: count($targets))
             : new BattleCommandTimeline($timings, target: $graphical ?? throw new InvalidArgumentException('A graphical preview plays the graphical compile.'),
-                terminalTarget: $terminal, targetCount: count($targets));
+                terminalTarget: $terminal, movementPoses: $hasStepArtwork, targetCount: count($targets));
 
         return new self(
             new BattleCommandPreview($battle, $plan, $caster, $targets, BattlePoseRole::SUMMON,

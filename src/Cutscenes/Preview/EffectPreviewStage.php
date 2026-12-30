@@ -10,6 +10,7 @@ use Ichiloto\Engine\Animations\Timelines\CompiledEffectTimeline;
 use Ichiloto\Engine\Animations\Timelines\EffectMotionScope;
 use Ichiloto\Engine\Animations\Timelines\EffectPresentation;
 use Ichiloto\Engine\Animations\Timelines\EffectSegmentComposition;
+use Ichiloto\Engine\Battle\Presentation\BattleArenaDefinition;
 use Ichiloto\Engine\Battle\Presentation\BattleEffectDirection;
 use Ichiloto\Engine\Cutscenes\Presentation\CinematicStage;
 use Ichiloto\Engine\Cutscenes\Presentation\CinematicStagePresentation;
@@ -112,11 +113,15 @@ final readonly class EffectPreviewStage
      * compositor draws it for its owning caller or for a battle cut-in: a
      * seekable projection with no scene, audio or gameplay state to retain.
      * Only the tracks of the motion setting asked for are drawn, as the
-     * Engine's stage session selects them. None for the terminal, or for a
-     * timeline that declares no stage.
+     * Engine's stage session selects them. A battle's stage is drawn over
+     * the battle's resolved arena, as the battle draws it: its arena
+     * backdrops and arena lighting read that arena. None for the terminal,
+     * or for a timeline that declares no stage.
+     *
+     * @param BattleArenaDefinition|null $arena The arena the battle resolved; null for a caller's own stage, or a battle with none.
      */
     public function renderCanvas(CompiledEffectTimeline $timeline, string $assetRoot, int $frame,
-        int $width, int $height, bool $reducedMotion = false): ?PresentationCanvas
+        int $width, int $height, bool $reducedMotion = false, ?BattleArenaDefinition $arena = null): ?PresentationCanvas
     {
         if ($this->presentation !== EffectPresentation::GRAPHICAL || ! is_array($timeline->defaults['stage'] ?? null)) {
             return null;
@@ -127,7 +132,8 @@ final readonly class EffectPreviewStage
         $frame = max(0, min($frame, $length - 1));
 
         return CinematicStagePresentation::compose($stage->getFrame($frame, $reducedMotion, $timeline->defaults['reducedMotionSamples'] ?? null),
-            EffectMotionScope::filterSegments($timeline->playbackSegments, $reducedMotion), $assetRoot, max(1, $width), max(1, $height));
+            EffectMotionScope::filterSegments($timeline->playbackSegments, $reducedMotion), $assetRoot, max(1, $width), max(1, $height),
+            arena: $arena);
     }
 
     /**

@@ -10,6 +10,7 @@ use Ichiloto\Editor\Database\Projections\WholeFileProjection;
 use Ichiloto\Editor\History\GenericCommand;
 use Ichiloto\Editor\Inspector\InputControlType;
 use Ichiloto\Engine\Battle\Presentation\BattleArenaBindings;
+use Ichiloto\Engine\Battle\Presentation\BattleArenaSetting;
 use Ichiloto\Engine\Battle\Presentation\BattleFooting;
 use Ichiloto\Engine\Entities\Enemies\EnemyHabitat;
 use Ichiloto\Engine\Battle\Presentation\BattlePresentationCatalog;
@@ -30,6 +31,10 @@ use Throwable;
  * encounter terrain a random battle there can start on, the arena drawn for
  * it, which may be the arena itself when its picture already shows that
  * terrain. Validation lists the terrains battles meet without one.
+ * An arena may name its setting (outdoor, indoor or underground) and its
+ * scene light: an ambient tint and intensity, with an optional key light
+ * falling from a direction. Each is absent until the author sets it, and
+ * the Engine decides on save whether the light is whole.
  * Formations belong to troops and the theme, so every troop stands on
  * whichever arena a battle chooses. Graphical
  * presentation only: the category is the graphical editor's, and the
@@ -69,6 +74,20 @@ final class BattleArenaFields
                 new RecordField('shadow.strength', 'Shadow Strength', InputControlType::FLOAT, removeWhenEmpty: true,
                     displayDefault: '1 (the theme\'s)'),
                 new RecordField('shadow.color', 'Shadow Colour (#rrggbb)', removeWhenEmpty: true, displayDefault: '(the theme\'s)'),
+                // The kind of place the picture shows, chosen among the Engine's settings.
+                new RecordField('setting', 'Setting', options: ['', ...array_column(BattleArenaSetting::cases(), 'value')],
+                    removeWhenEmpty: true, displayDefault: '(no setting)'),
+                // The scene's light: an ambient tint and linear intensity, then an optional key light. Ambient comes
+                // first; a key light needs ambient light, and each light needs all of its values.
+                new RecordField('lighting.ambient.tint', 'Ambient Light Tint (#rrggbb)', removeWhenEmpty: true,
+                    displayDefault: '(no ambient light)'),
+                new RecordField('lighting.ambient.intensity', 'Ambient Light Intensity (0 to 1)', InputControlType::FLOAT,
+                    removeWhenEmpty: true, displayDefault: '(no ambient light)'),
+                new RecordField('lighting.key.direction', 'Key Light Direction (degrees clockwise from right)', InputControlType::FLOAT,
+                    removeWhenEmpty: true, displayDefault: '(no key light)'),
+                new RecordField('lighting.key.color', 'Key Light Colour (#rrggbb)', removeWhenEmpty: true, displayDefault: '(no key light)'),
+                new RecordField('lighting.key.strength', 'Key Light Strength (0 to 1)', InputControlType::FLOAT, removeWhenEmpty: true,
+                    displayDefault: '(no key light)'),
             ],
             labelKey: 'name',
             identityKey: 'id',

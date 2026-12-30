@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ichiloto\Editor\Cutscenes\Preview;
 
 use Ichiloto\Engine\Animations\ActionAnimationResolver;
+use Ichiloto\Engine\Animations\ActionMovement;
 use Ichiloto\Engine\Animations\AnimationLibrary;
 use Ichiloto\Engine\Animations\SourceEffectAnchor;
 use Ichiloto\Engine\Animations\Timelines\CompiledEffectTimeline;
@@ -20,16 +21,19 @@ use Ichiloto\Engine\Battle\Presentation\BattleCommandPreview;
 use Ichiloto\Engine\Battle\Presentation\BattleCommandTimeline;
 use Ichiloto\Engine\Battle\Presentation\BattlePoseRole;
 use Ichiloto\Engine\Battle\Presentation\BattlePresentationCatalog;
+use Ichiloto\Engine\Battle\Presentation\BattleTravelPlan;
 use Ichiloto\Engine\Battle\Presentation\GraphicalBattlePresentation;
 use Ichiloto\Engine\Core\GameState;
 use Ichiloto\Engine\Entities\Character;
 use Ichiloto\Engine\Entities\Enumerations\ItemScopeNumber;
 use Ichiloto\Engine\Entities\Skills\SkillCatalog;
 use Ichiloto\Engine\Rendering\Presentation\PresentationSession;
+use Ichiloto\Engine\Rendering\Sprites\PngAssetPreflight;
 use Ichiloto\Engine\Rendering\Transport\RendererSessionConfig;
 use Ichiloto\Engine\Scenes\Battle\BattleConfig;
 use Ichiloto\Engine\Util\Interfaces\ConfigInterface;
 use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * A battle effect as a battle plays it, frame by frame, for its editors, in
@@ -63,7 +67,7 @@ final class EffectBattlePreview
      * @param list<array{caster: string, action: string, lane: string}> $contexts Every action of the party that plays it.
      * @param int $binding Which of them is shown.
      * @param list<string> $targets
-     * @param list<array{name: string, side: string, position: array{row: string, lane: int}|null}> $targetOptions
+     * @param list<array{name: string, side: string, position: array{row: string, lane: int}|null, travelFailure?: string}> $targetOptions
      * @param array<string, array{start: int, length: int}> $phases
      * @param int $laneFrames How many frames the effect itself has, in the lane it plays in.
      * @param GraphicalBattlePresentation|null $graphical The graphical battle the command plays in; null in the Terminal.
@@ -154,7 +158,8 @@ final class EffectBattlePreview
         // The action's own binding sizes the target effect, so each grade previews at its authored scale. A graphical
         // battle starts the caster effect where the animation anchors it, as the battle does; the terminal keeps its
         // own source phase. The command's own target boundary then drives the pose's impact entry too.
-        $anchor = $presentation === EffectPresentation::GRAPHICAL ? $animation->sourceEffectAnchor : SourceEffectAnchor::SOURCE;
+        $anchor = $presentation === EffectPresentation::GRAPHICAL || ($animation->flashStep?->useTargetTimelineClock ?? false)
+            ? $animation->sourceEffectAnchor : SourceEffectAnchor::SOURCE;
         $role = BattlePoseRole::getForAction($action);
         // The same stable actor binding used by production supplies the complete post-impact recovery.
         $poses = $graphical === null ? null : ($catalog->actorPoses[$caster->actorId] ?? null);
@@ -174,23 +179,52 @@ final class EffectBattlePreview
             throw new InvalidArgumentException(sprintf('%s has no one to act on in the battle test.', $action->name));
         }
 
-        $travel = !$reducedMotion && $animation->movement->usesTargetRoute()
-            ? $graphical?->planActionTravel($caster, $targets, $action, animationId: $animation->id, movement: $animation->movement) : null;
+        $targetOptions = array_map(static fn($target): array => [
+            'name' => $target->name,
+            'side' => in_array($target, $allies, true) ? 'ally' : 'enemy',
+            'position' => $battle->formation->getPosition($target)?->toArray(),
+        ], $selectable);
+        $travel = null;
+        if (!$reducedMotion && $graphical !== null && $animation->movement->usesTargetRoute()) {
+            // Check the other targets against the same artwork snapshot as the route the preview draws.
+            [$travel, $targetOptions] = PngAssetPreflight::runWithSnapshot(static function () use (
+                $graphical, $caster, $action, $animation, $targets, $targetOptions, $selectable, $targetIndex,
+            ): array {
+                $planTravel = static fn(array $recipients): BattleTravelPlan => $graphical->planActionTravel(
+                    $caster, $recipients, $action, animationId: $animation->id, movement: $animation->movement);
+                $travel = $planTravel($targets);
+                if ($animation->movement === ActionMovement::FLASH_STEP_PAST_TARGET) {
+                    foreach ($selectable as $index => $recipient) {
+                        try {
+                            $route = $index === $targetIndex ? $travel : $planTravel([$recipient]);
+                            $failure = $route->failure?->value;
+                        } catch (InvalidArgumentException|RuntimeException $invalid) {
+                            $failure = $invalid->getMessage();
+                        }
+                        if ($failure !== null) { $targetOptions[$index]['travelFailure'] = $failure; }
+                    }
+                }
+                return [$travel, $targetOptions];
+            });
+        }
         $actionPoseOverride = $poses?->getAnimationPose($animation->id);
         $flashStep = $travel?->isPossible ? $animation->flashStep : null;
         if ($flashStep !== null && !$flashStep->supportsPose($actionPoseOverride)) {
             throw new InvalidArgumentException('Flash step requires action transit cells and a planted first frame.');
         }
-        $movementPoses = !$reducedMotion && $flashStep === null;
+        $moveRole = BattlePoseRole::getForMovement($animation->movement, $travel);
+        $returnRole = BattlePoseRole::getForMovement($animation->movement, $travel, returning: true);
+        $movePose = $moveRole === null ? null : $poses?->getPose($moveRole);
+        $returnPose = $returnRole === null ? null : $poses?->getPose($returnRole);
+        $movementPoses = !$reducedMotion && ($movePose !== null || $returnPose !== null);
         $plan = new BattleCommandTimeline($pacing->getTurnTimings($action), $source, $target,
             targetScale: ActionAnimationResolver::getExplicitAnimationScale($action), sourceEffectAnchor: $anchor, actionPose: $pose,
-            movementPoses: $movementPoses && ($poses?->getPose(BattlePoseRole::MOVE) !== null
-                || $poses?->getPose(BattlePoseRole::RETURNING) !== null), travel: $travel,
-            movePose: $movementPoses ? $poses?->getPose(BattlePoseRole::MOVE) : null,
-            returnPose: $movementPoses ? $poses?->getPose(BattlePoseRole::RETURNING) : null,
+            movementPoses: $movementPoses, travel: $travel,
+            movePose: $movementPoses ? $movePose : null, returnPose: $movementPoses ? $returnPose : null,
             projectedRange: isset($target->defaults['rangeTiming']) ? $graphical?->measureActionRange($caster, $targets) : null,
             actionPoseOverride: $actionPoseOverride, flashStep: $flashStep, targetCount: count($targets),
-            targetImpactSeconds: $animation->targetImpactSeconds, movement: $animation->movement);
+            targetImpactSeconds: $animation->targetImpactSeconds, movement: $animation->movement,
+            targetClockFlashStep: $animation->flashStep?->useTargetTimelineClock ? $animation->flashStep : null);
 
         return new self(
             new BattleCommandPreview($battle, $plan, $caster, $targets, $role,
@@ -201,11 +235,7 @@ final class EffectBattlePreview
             $binding,
             $caster->name,
             array_map(static fn($target): string => $target->name, $targets),
-            array_map(static fn($target): array => [
-                'name' => $target->name,
-                'side' => in_array($target, $allies, true) ? 'ally' : 'enemy',
-                'position' => $battle->formation->getPosition($target)?->toArray(),
-            ], $selectable),
+            $targetOptions,
             $targetIndex,
             $plan->phases,
             $anchor,
@@ -305,7 +335,24 @@ final class EffectBattlePreview
                 $read, $consumerAdmitsCanvasImages,
             );
 
-        return [...$composed, 'diagnostics' => array_values(array_unique([...$this->findGroundSpanDiagnostics($reducedMotion), ...$composed['diagnostics']]))];
+        return [...$composed, 'diagnostics' => array_values(array_unique([
+            ...($reducedMotion ? [] : $this->getOtherTargetTravelDiagnostics()),
+            ...$this->findGroundSpanDiagnostics($reducedMotion), ...$composed['diagnostics'],
+        ]))];
+    }
+
+    /** @return list<string> Route failures in the current formation alongside the selected preview. */
+    private function getOtherTargetTravelDiagnostics(): array
+    {
+        $diagnostics = [];
+        foreach ($this->targetOptions as $index => $target) {
+            if ($index === $this->targetIndex || !isset($target['travelFailure'])) { continue; }
+            $position = $target['position'];
+            $label = $position === null ? $target['name']
+                : sprintf('%s (%s row, lane %d)', $target['name'], $position['row'], $position['lane']);
+            $diagnostics[] = sprintf('Flash step cannot land and return past %s: %s.', $label, $target['travelFailure']);
+        }
+        return $diagnostics;
     }
 
     /**
