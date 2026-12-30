@@ -11,6 +11,7 @@ use Ichiloto\Editor\Cutscenes\CutsceneType;
 use Ichiloto\Editor\Cutscenes\Preview\EffectPreviewContext;
 use Ichiloto\Editor\Database\DatabaseCatalog;
 use Ichiloto\Editor\Database\EngineDataBootstrap;
+use Ichiloto\Editor\Database\InventoryCatalog;
 use Ichiloto\Editor\Database\ProjectRecord;
 use Ichiloto\Editor\Database\PhpDataFile;
 use Ichiloto\Editor\Database\ProjectCatalogs;
@@ -94,6 +95,8 @@ final readonly class ProjectWorkspace
         $this->menuPresentation?->useCategoryCatalog(fn(): \Ichiloto\Engine\Field\MapCategoryCatalog => new ReferenceCatalog($this)->getMapCategoryCatalog());
         // State badge roles follow the states as their page holds them, unsaved edits included.
         $this->menuPresentation?->useStateIds(fn(): array => array_values(array_map(strval(...), new ReferenceCatalog($this)->valuesFor('states'))));
+        // Inventory artwork follows the stable item ids in the working database.
+        $this->menuPresentation?->useItemIds(fn(): array => InventoryCatalog::fromWorkspace($this)->idsIn('items'));
         // A place category stays while a landmark names it.
         $this->getRecordDatabase(\Ichiloto\Editor\Field\MapCategoryFields::CATEGORY)?->useDeletionReferences(
             fn(string $category): array => \Ichiloto\Editor\Field\MapLandmarks::describeCategoryReferences($this->maps, $category),

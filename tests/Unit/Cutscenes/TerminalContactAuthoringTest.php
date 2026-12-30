@@ -110,6 +110,7 @@ it('creates a Terminal glyph lane with native stencil controls and a specific re
     setCutsceneField($editor, 'track4Id', 'new-lane');
     setCutsceneField($editor, 'track4Type', 'glyph-lane');
     setCutsceneField($editor, 'track4Facing', 'west');
+    setCutsceneField($editor, 'track4Route', 'horizontal-exit');
     expect(cutsceneField($editor, 'track4Presentation'))->toMatchArray(['value' => 'terminal', 'editable' => false]);
     addCutsceneAfter($editor, 'track4Id');
     setCutsceneField($editor, 'track4Keyframe0Frame', '2');
@@ -121,6 +122,6 @@ it('creates a Terminal glyph lane with native stencil controls and a specific re
     expect($asset->save())->toBeTrue();
     $reopened = libraryOf(openEffectEditor($root, 'contact-demo'))->find(CutsceneType::EFFECT, 'contact-demo');
     expect($reopened->payload()['tracks'][4])
-        ->toBe(['id' => 'new-lane', 'type' => 'glyph-lane', 'facing' => 'west',
+        ->toBe(['id' => 'new-lane', 'type' => 'glyph-lane', 'facing' => 'west', 'route' => 'horizontal-exit',
             'keyframes' => [['frame' => 2, 'duration' => 1, 'payload' => ['head' => ['»'], 'shaft' => ['─'], 'reach' => 0.5]]]]);
 });

@@ -315,6 +315,9 @@ it('chooses which way up the span holds its image among the Engine\'s orientatio
         ->and($span())->toBe(['tip' => $tip, 'orientation' => 'upright']);
 
     // The Engine's default may be named, and the empty choice leaves the key out again.
+    $apply('track0GroundSpanorientation', 'horizontal');
+    expect($session->saveAll()['failures'])->toBe([])
+        ->and($span())->toBe(['tip' => $tip, 'orientation' => 'horizontal']);
     $apply('track0GroundSpanorientation', 'rigid');
     expect($session->saveAll()['failures'])->toBe([])
         ->and($span())->toBe(['tip' => $tip, 'orientation' => 'rigid']);
@@ -326,7 +329,7 @@ it('chooses which way up the span holds its image among the Engine\'s orientatio
     // An orientation the Engine does not have is the Engine's to refuse, and the file stays.
     $written = (string) file_get_contents($path);
     $apply('track0GroundSpanorientation', 'sideways');
-    expect(readSaveRefusal($session))->toContain('groundSpan.orientation must be rigid or upright.')
+    expect(readSaveRefusal($session))->toContain('groundSpan.orientation must be rigid, upright or horizontal.')
         ->and(file_get_contents($path))->toBe($written);
     $session->undo();
 

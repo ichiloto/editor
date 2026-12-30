@@ -7,7 +7,10 @@ use Ichiloto\Editor\Database\MenuThemeFields;
 use Ichiloto\Editor\MenuPresentationSettings;
 use Ichiloto\Editor\Session\EditorSession;
 use Ichiloto\Editor\Session\SessionRefusal;
+use Ichiloto\Engine\Entities\Inventory\InventoryIcon;
+use Ichiloto\Engine\Entities\Inventory\ItemCatalog;
 use Ichiloto\Engine\UI\Presentation\MapAtlasTheme;
+use Ichiloto\Engine\UI\Presentation\MenuPresentationCatalog;
 
 /** A project whose synthetic menu theme authors only the atlas margin, beside settings the Editor does not own. */
 function createMenuThemeProject(?string $catalog = null): array
@@ -188,9 +191,95 @@ PHP);
     expect((require $file)['icons'])->toBe(['notification.save' => 'Graphics/Icons/Save.png', 'status.state.poison.pending' => 'Graphics/Icons/Waiting.png'])
         ->and(file_get_contents($file))->toContain('// Bound by another page.');
 
+    $reopened = EditorSession::open($root);
+    $savedBadge = array_find($reopened->readDatabaseRecord(MenuThemeFields::CATEGORY,
+        findThemeSetting($reopened, 'icons.status.state.poison.pending'))['rows'],
+        static fn(array $row): bool => ($row['key']['field'] ?? null) === 'value');
+    expect($savedBadge['noneLabel'])->toBe('(state icon or label)');
+
     // Undoing the binding and saving restores the theme as authored.
     $session->undo();
     $session->saveDatabase(MenuThemeFields::CATEGORY);
     expect((require $file)['icons'])->toBe(['notification.save' => 'Graphics/Icons/Save.png'])
         ->and(file_get_contents($file))->toContain('// Bound by another page.');
+});
+
+it('offers the Engine inventory artwork roles for existing and unsaved items', function () {
+    [$root, $file, $session] = createMenuThemeProject();
+    $image = 'Graphics/Icons/Vial.png';
+    writeTilesetTestPng($root . '/assets/' . $image, 8, 8);
+    $labels = $session->listDatabaseRecords(MenuThemeFields::CATEGORY)['records'];
+    expect($labels)->toContain('icons.inventory.legacy.s-potion', 'icons.inventory.legacy.antidote',
+        'icons.weapon.sword', 'icons.slot.shield');
+
+    $index = $session->createDatabaseRecord('items')['index'];
+    $id = array_find($session->readDatabaseRecord('items', $index)['rows'],
+        static fn(array $row): bool => ($row['key']['field'] ?? null) === 'id')['value'];
+    $path = 'icons.inventory.' . $id;
+    $row = array_find($session->readDatabaseRecord(MenuThemeFields::CATEGORY, findThemeSetting($session, $path))['rows'],
+        static fn(array $row): bool => ($row['key']['field'] ?? null) === 'value');
+    expect($row['reference'])->toBe('png_assets')->and($row['noneLabel'])->toBe('(item symbol)');
+
+    expect(fn() => setThemeSetting($session, $path, 'Graphics/Icons/Missing.png'))->toThrow(SessionRefusal::class);
+    setThemeSetting($session, $path, $image);
+    setThemeSetting($session, 'icons.inventory.legacy.s-potion', $image);
+    $session->saveDatabase('items');
+    $session->saveDatabase(MenuThemeFields::CATEGORY);
+
+    $assetRoot = $root . '/assets';
+    $items = ItemCatalog::load($assetRoot);
+    $itemFile = $items->getSourceFile($id);
+    expect($itemFile)->not->toBeNull();
+    $item = $items->getItems()[$itemFile];
+    $itemPath = $assetRoot . '/Data/' . $itemFile;
+    $savedItemSource = file_get_contents($itemPath);
+    $catalog = MenuPresentationCatalog::load($assetRoot);
+    expect($catalog->icons->asset(InventoryIcon::fromItem($item)))->toBe($image)
+        ->and((require $file)['icons']['inventory.legacy.s-potion'])->toBe($image);
+    expect(file_get_contents($file))->toContain('// A setting another page owns.');
+
+    $reopened = EditorSession::open($root);
+    setThemeSetting($reopened, $path, '');
+    $reopened->saveDatabase(MenuThemeFields::CATEGORY);
+    $catalog = MenuPresentationCatalog::load($assetRoot);
+    expect($catalog->icons->asset(InventoryIcon::fromItem($item)))->toBeNull()
+        ->and(file_get_contents($itemPath))->toBe($savedItemSource)
+        ->and((require $file)['icons']['inventory.legacy.s-potion'])->toBe($image);
+})->skip(fn(): bool => !class_exists(InventoryIcon::class),
+    'This Engine does not expose graphical item icon roles.');
+
+it('describes the unbound item symbol after reopening a saved inventory picture', function () {
+    [$root, $file, $session] = createMenuThemeProject();
+    $path = 'icons.inventory.legacy.s-potion';
+    $image = 'Graphics/Icons/Vial.png';
+    writeTilesetTestPng($root . '/assets/' . $image, 8, 8);
+    setThemeSetting($session, $path, $image);
+    $session->saveDatabase(MenuThemeFields::CATEGORY);
+    $saved = file_get_contents($file);
+
+    $session = EditorSession::open($root);
+    $row = array_find($session->readDatabaseRecord(MenuThemeFields::CATEGORY, findThemeSetting($session, $path))['rows'],
+        static fn(array $row): bool => ($row['key']['field'] ?? null) === 'value');
+    expect($row['noneLabel'])->toBe('(item symbol)');
+    setThemeSetting($session, $path, '');
+    $session->undo();
+    $session->saveDatabase(MenuThemeFields::CATEGORY);
+    expect(file_get_contents($file))->toBe($saved);
+})->skip(fn(): bool => !class_exists(InventoryIcon::class),
+    'This Engine does not expose graphical item icon roles.');
+
+it('reads the working catalogue once per settings list and follows its next revision', function () {
+    [$root] = createMenuThemeProject();
+    $theme = new MenuPresentationSettings($root);
+    $reads = 0;
+    $ids = ['poison', 'dazed'];
+    $theme->useStateIds(static function () use (&$reads, &$ids): array {
+        ++$reads;
+        return $ids;
+    });
+    $roles = $theme->listIconRoles();
+    expect($reads)->toBe(1);
+    $ids[] = 'frost';
+    expect(array_diff($theme->listIconRoles(), $roles))->not->toBeEmpty()
+        ->and($reads)->toBe(2);
 });

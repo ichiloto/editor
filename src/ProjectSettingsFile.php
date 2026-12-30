@@ -33,6 +33,8 @@ abstract class ProjectSettingsFile
     protected array $payload = [];
     /** @var array<string, ProjectRecord> */
     private array $records = [];
+    /** @var array<string, array<string, mixed>> Field descriptions from the current settings list. */
+    private array $definitions = [];
     private array $originalValues = [];
     private array $fieldIssues = [];
     private string $persistedSource = '';
@@ -108,14 +110,27 @@ abstract class ProjectSettingsFile
     public function getRecord(string $path): ProjectRecord
     {
         if (! isset($this->records[$path])) {
-            $value = $this->readValue($this->payload, $path);
-            $this->originalValues[$path] = $value;
-            $setting = $this->listEngineSettings()[$path] ?? null;
-            $this->records[$path] = new ProjectRecord($setting === null
-                ? ['path' => $path, 'value' => $value]
-                : ['path' => $path, 'value' => $value, ...$setting]);
+            $this->definitions = $this->listEngineSettings();
         }
-        return $this->records[$path];
+        return $this->getListedRecord($path);
+    }
+
+    /** Describe a listed setting using the same catalogue that supplied the row, even after a workspace edit. */
+    public function describeSetting(ProjectRecord $record): array
+    {
+        $path = $record->getDisplayValue('path');
+        return ['path' => $path, 'value' => $record->get('value')] + ($this->definitions[$path] ?? []);
+    }
+
+    private function getListedRecord(string $path): ProjectRecord
+    {
+        if (isset($this->records[$path])) {
+            return $this->records[$path];
+        }
+        $definition = $this->definitions[$path] ?? [];
+        $value = $this->readValue($this->payload, $path);
+        $this->originalValues[$path] = $value;
+        return $this->records[$path] = new ProjectRecord(['path' => $path, 'value' => $value] + $definition);
     }
 
     /**
@@ -128,29 +143,31 @@ abstract class ProjectSettingsFile
     public function getSettingRecords(array $roots): array
     {
         $records = [];
+        $this->definitions = $this->listEngineSettings();
         $visit = function (array $tree, array $segments, bool $ambiguous = false) use (&$visit, &$records): void {
             foreach ($tree as $key => $value) {
                 $keys = [...$segments, (string) $key];
                 $path = implode('.', $keys);
                 // A key the path cannot be split back into is ambiguous with a nested path.
                 $hasDottedKey = $ambiguous || $this->splitPath($path) !== $keys;
-                if ($this->isWholeValue($path) && ! $hasDottedKey) { $records[] = $this->getRecord($path); }
+                if ($this->isWholeValue($path) && ! $hasDottedKey) { $records[] = $this->getListedRecord($path); }
                 elseif (is_array($value)) { $visit($value, $keys, $hasDottedKey); }
                 elseif (! is_object($value) || $value instanceof \UnitEnum) {
                     if ($hasDottedKey) {
                         $this->fieldIssues[$path] = $path . ' contains a dotted literal key, ambiguous with a nested path; it is preserved read-only.';
                         $records[] = new ProjectRecord(['path' => $path, 'value' => $value]);
-                    } else { $records[] = $this->getRecord($path); }
+                    } else { $records[] = $this->getListedRecord($path); }
                 }
             }
         };
         foreach ($roots as $root) {
             if (is_array($this->payload[$root] ?? null)) { $visit($this->payload[$root], [$root]); }
         }
-        foreach (array_keys($this->listEngineSettings()) as $path) {
-            $root = $this->splitPath($path)[0];
-            if (in_array($root, $roots, true) && ! in_array($path, array_map(static fn(ProjectRecord $record): mixed => $record->get('path'), $records), true) && $this->issue === null) {
-                $records[] = $this->getRecord($path);
+        $listed = [];
+        foreach ($records as $record) { $listed[$record->get('path')] = true; }
+        foreach (array_keys($this->definitions) as $path) {
+            if (! isset($listed[$path]) && $this->issue === null && in_array($this->splitPath($path)[0], $roots, true)) {
+                $records[] = $this->getListedRecord($path);
             }
         }
         return $records;

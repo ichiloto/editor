@@ -18,6 +18,7 @@ use Ichiloto\Engine\Animations\Timelines\EffectAnchorLifetime;
 use Ichiloto\Engine\Animations\Timelines\EffectCadence;
 use Ichiloto\Engine\Animations\Timelines\EffectFacingTarget;
 use Ichiloto\Engine\Animations\Timelines\EffectFlightContact;
+use Ichiloto\Engine\Animations\Timelines\EffectFlightMode;
 use Ichiloto\Engine\Animations\Timelines\EffectFlightRoute;
 use Ichiloto\Engine\Animations\Timelines\EffectGroundSpan;
 use Ichiloto\Engine\Battle\Presentation\TerminalBattleContacts;
@@ -1127,6 +1128,8 @@ final class CutsceneSchemas
             'shake' => $anchors,
             ...(!$graphical ? [$glyphLane => [
                 new RecordField('facing', 'Facing', options: ['west', 'east']),
+                new RecordField('route', 'Lane Route', options: ['', EffectFlightRoute::HORIZONTAL_EXIT->value],
+                    removeWhenEmpty: true, displayDefault: 'Selected group'),
             ]] : []),
             // A whole-field motion has no subject: its samples are all it holds.
             ...($graphical ? ['trail' => self::battleTrailFields(), 'tether' => self::battleTetherFields(), self::FIELD_MOTION_TRACK => [],
@@ -1284,6 +1287,8 @@ final class CutsceneSchemas
                 new RecordField('flight.arrivalFrame', 'Arrival Frame', InputControlType::INTEGER, removeWhenEmpty: true, displayDefault: '(omitted)'),
                 ...($trail ? [] : [new RecordField('flight.holdFrame', 'Hold Frame', InputControlType::INTEGER,
                     removeWhenEmpty: true, displayDefault: '(omitted)')]),
+                ...($trail ? [] : [new RecordField('flight.mode', 'Flight Mode', options: ['', ...array_column(EffectFlightMode::cases(), 'value')],
+                    removeWhenEmpty: true, displayDefault: EffectFlightMode::PROJECTILE->value)]),
                 new RecordField('flight.route', 'Flight Route', options: ['', ...array_column(EffectFlightRoute::cases(), 'value')],
                     removeWhenEmpty: true, displayDefault: EffectFlightRoute::WAYPOINTS->value),
                 new RecordField('flight.contact', 'Straight Flight Contact', options: ['', ...array_column(EffectFlightContact::cases(), 'value')],

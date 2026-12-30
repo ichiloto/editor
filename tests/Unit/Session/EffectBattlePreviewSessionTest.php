@@ -411,14 +411,16 @@ it('previews movement and full recovery through production phase clocks while is
     $root = effectBattlePreviewProject();
     file_put_contents($root . '/config.php', "<?php return ['ui' => ['battle' => ['animation_pace' => 'fast']]];");
     writeTilesetTestPng($root . '/assets/Graphics/Move.png', 16, 8);
+    writeTilesetTestPng($root . '/assets/Graphics/Run.png', 16, 8);
     writeTilesetTestPng($root . '/assets/Graphics/Attack.png', 16, 8);
     $binding = $root . '/assets/Data/Presentation/battlers.php';
     file_put_contents($binding, '<?php return ' . var_export(['actors' => ['Kaelion' => [
         'poses' => [
             'attack' => ['image' => 'Graphics/Attack.png', 'columns' => 2, 'frames' => [0, ...array_fill(0, 18, 1)],
                 'fps' => 20, 'loop' => false, 'impactFrame' => 1],
-            'move' => ['image' => 'Graphics/Move.png', 'columns' => 2, 'frames' => [0,1], 'fps' => 20],
-            'return' => ['image' => 'Graphics/Move.png', 'columns' => 2, 'frames' => [1,0], 'fps' => 20, 'loop' => false],
+            'move' => ['image' => 'Graphics/Run.png', 'columns' => 2, 'frames' => [0,1], 'entryFrames' => [0], 'exitFrames' => [1]],
+            'walk' => ['image' => 'Graphics/Move.png', 'columns' => 2, 'frames' => [0,1], 'loop' => false],
+            'walk-return' => ['image' => 'Graphics/Move.png', 'columns' => 2, 'frames' => [1,0], 'loop' => false],
         ],
     ]]], true) . ';');
     $before = file_get_contents($binding);
@@ -427,8 +429,10 @@ it('previews movement and full recovery through production phase clocks while is
     $normal = $session->readEffectBattlePreview($index, 0);
     $image = static fn(array $frame): ?array => array_find($frame['canvas']['images'] ?? [],
         static fn(array $image): bool => $image['asset'] === 'Graphics/Move.png');
+    $secondStepCell = (int)ceil($normal['phases']['advance']['length'] / 2);
     expect($image($normal)['sourceRect']['x'] ?? null)->toBe(0)
-        ->and($image($session->readEffectBattlePreview($index, 6))['sourceRect']['x'] ?? null)->toBe(8);
+        ->and($image($session->readEffectBattlePreview($index, $secondStepCell))['sourceRect']['x'] ?? null)->toBe(8)
+        ->and(array_intersect(['enter-advance', 'exit-advance', 'enter-return', 'exit-return'], array_keys($normal['phases'])))->toBe([]);
     $home = $normal['phases']['return']['start'];
     expect($normal['phases']['recovery']['length'])->toBeGreaterThan(0)
         ->and($home)->toBe($normal['phases']['target']['start'] + 108);
@@ -484,7 +488,7 @@ it('previews the shared run-to-target plan while keeping Terminal and reduced mo
         ->and(array_map(file_get_contents(...), [$path, $binding]))->toBe($sources);
 });
 
-it('previews the saved flash step and its action cells through the shared session in both modes', function () {
+it('previews the saved flash step and its action cells through the shared session in both modes', function (string $movement, bool $staged) {
     $root = effectBattlePreviewProject();
     writeTilesetTestPng($root . '/assets/Graphics/Contact.png', 32, 64);
     writeTilesetTestPng($root . '/assets/Graphics/ContactEnemy.png', 32, 64);
@@ -502,17 +506,107 @@ it('previews the saved flash step and its action cells through the shared sessio
     $animations[0]['movement'] = 'flash-step';
     $animations[0]['flashStep'] = ['fps' => 24, 'guardFrames' => 20, 'advanceFrames' => 3, 'holdFrames' => 10,
         'returnFrames' => 3, 'settleFrames' => 7, 'echoes' => 2];
+    if ($staged) {
+        $animations[0]['flashStep'] = ['fps' => 24, 'guardFrames' => 77, 'advanceFrames' => 7, 'holdFrames' => 63,
+            'returnFrames' => 8, 'settleFrames' => 13, 'echoes' => 2];
+        $timelinePath = $root . '/assets/Animations/dusk-slash/dusk-slash.timeline.php';
+        $source = require $timelinePath;
+        foreach (['graphical', 'terminal'] as $lane) {
+            $source['presentations'][$lane] = array_replace($source['presentations'][$lane],
+                ['fps' => 24, 'lengthFrames' => 168, 'cadence' => 'fixed', 'effectTiming' => ['mode' => 'arena', 'frame' => 129]]);
+        }
+        $source['presentations']['graphical']['stage'] = [
+            'canvas' => ['width' => 400, 'height' => 300], 'startFrame' => 0, 'restoreFrame' => 118,
+            'camera' => [['id' => 'wide', 'frame' => 0, 'focus' => ['x' => 200, 'y' => 150], 'zoom' => 1]],
+        ];
+        $source['presentations']['graphical']['tracks'][0] = [
+            'id' => 'test-stage-art', 'type' => 'image', 'anchor' => 'stage', 'asset' => 'Graphics/Effects/dusk-slash.png',
+            'placement' => ['position' => ['x' => 200, 'y' => 150], 'size' => ['width' => 400, 'height' => 300]],
+            'keyframes' => [['frame' => 0, 'duration' => 118]],
+        ];
+        file_put_contents($timelinePath, '<?php return ' . var_export($source, true) . ';');
+    }
     file_put_contents($path, '<?php return ' . var_export($animations, true) . ';');
+    $database = \Ichiloto\Editor\ProjectWorkspace::fromProject($root)->getRecordDatabase('animations');
+    $database->setField(0, 'movement', $movement);
+    if ($staged) { $database->setField(0, 'flashStep.useTargetTimelineClock', 'true'); }
+    $database->save();
+    $saved = (require $path)[0];
+    $expectedTiming = $animations[0]['flashStep'] + ($staged ? ['useTargetTimelineClock' => true] : []);
+    expect($saved['movement'])->toBe($movement)->and($saved['flashStep'])->toBe($expectedTiming);
     $session = EditorSession::open($root);
     $effect = findEffectIndex($session, 'dusk-slash');
+    $otherTargetDiagnostic = 'Flash step cannot land and return past Regular Bat (front row, lane 1): no-route.';
+    if ($staged) {
+        foreach ([[EffectPresentation::GRAPHICAL, false], [EffectPresentation::GRAPHICAL, true],
+            [EffectPresentation::TERMINAL, false]] as [$presentation, $reduced]) {
+            $first = $session->readEffectBattlePreview($effect, 0, reducedMotion: $reduced, presentation: $presentation);
+            $impact = $session->readEffectBattlePreview($effect, 0, reducedMotion: $reduced,
+                presentation: $presentation, authoredFrame: 129);
+            expect($first['totalFrames'])->toBe(840)->and($first['authoredFrames']['target'])->toBe(0)
+                ->and($impact['frame'])->toBe(645)->and($impact['authoredFrames']['target'])->toBe(129)
+                ->and(array_column($impact['cues'], 'type'))->toContain('commandImpact');
+            if ($presentation === EffectPresentation::TERMINAL || $reduced) {
+                expect($impact['phase'])->toBe('target')->and($first['phases'])->not->toHaveKey('hold')
+                    ->and($impact['diagnostics'])->toBe([]);
+                continue;
+            }
+            expect($impact['diagnostics'])->toBe([$otherTargetDiagnostic]);
+            $phases = ['guard' => ['start' => 0, 'length' => 385], 'advance' => ['start' => 385, 'length' => 35],
+                'hold' => ['start' => 420, 'length' => 315], 'return' => ['start' => 735, 'length' => 40],
+                'idle' => ['start' => 775, 'length' => 65]];
+            expect($first['phases'])->toBe($phases)->and($impact['phase'])->toBe('hold');
+            $inspect = static fn(int $authoredFrame): array => $session->readEffectBattlePreview($effect, 0,
+                authoredFrame: $authoredFrame);
+            foreach ([0 => 'guard', 76 => 'guard', 77 => 'advance', 83 => 'advance', 84 => 'hold',
+                117 => 'hold', 118 => 'hold', 146 => 'hold', 147 => 'return', 154 => 'return',
+                155 => 'idle', 167 => 'idle'] as $exposure => $phase) {
+                $sample = $inspect($exposure);
+                expect($sample['phase'])->toBe($phase)->and($sample['frame'])->toBe(5 * $exposure)
+                    ->and($sample['authoredFrames']['target'])->toBe($exposure);
+            }
+            $pre = $inspect(117);
+            $restored = $inspect(118);
+            expect(array_column($pre['cues'], 'type'))->not->toContain('commandArenaRestored')
+                ->and(array_column($restored['cues'], 'type'))->toContain('commandArenaRestored')
+                ->and(array_any($pre['canvas']['images'], static fn(array $image): bool =>
+                    str_starts_with($image['id'], 'cinematic-stage-')))->toBeTrue()
+                ->and(array_any($restored['canvas']['images'], static fn(array $image): bool =>
+                    str_starts_with($image['id'], 'combatant-')))->toBeTrue();
+        }
+        $host = new SessionHost(fopen('php://memory', 'r'), fopen('php://memory', 'w'), fopen('php://memory', 'w'));
+        $request = static fn(string $method, array $params): array =>
+            $host->handle(json_encode(['id' => 1, 'method' => $method, 'params' => $params], JSON_THROW_ON_ERROR));
+        $request('hello', ['protocol' => SessionHost::PROTOCOL, 'project' => $root]);
+        $result = $request('cutscenes.effectBattlePreview', ['index' => $effect, 'authoredFrame' => 147,
+            'presentation' => 'graphical'])['result'];
+        expect($result['phase'])->toBe('return')->and($result['frame'])->toBe(735)
+            ->and($result['phases']['return'])->toBe(['start' => 735, 'length' => 40])
+            ->and($result['diagnostics'])->toBe([$otherTargetDiagnostic]);
+        expect($session->listUnsavedChanges())->toBe([]);
+
+        $blocked = $request('cutscenes.effectBattlePreview', ['index' => $effect, 'authoredFrame' => 147,
+            'targetIndex' => 1, 'presentation' => 'graphical'])['result'];
+        expect($blocked['targetOptions'][0])->not->toHaveKey('travelFailure')
+            ->and($blocked['targetOptions'][1]['travelFailure'])->toBe('no-route')
+            ->and($blocked['diagnostics'])->toBe(['Battle flash step could not land and return past the selected target: no-route'])
+            ->and($result['targetOptions'])->toBe($blocked['targetOptions'])
+            ->and($result['frame'])->toBe($blocked['frame']);
+        $rest = $session->readEffectBattlePreview($effect, 0, reducedMotion: true, authoredFrame: 147, targetIndex: 1);
+        expect($rest['targetOptions'][1])->not->toHaveKey('travelFailure')->and($rest['diagnostics'])->toBe([]);
+        return;
+    }
     $advance = $session->readEffectBattlePreview($effect, 110);
     $strike = $session->readEffectBattlePreview($effect, 0, authoredFrame: 0);
     $echoes = static fn(array $frame): array => array_values(array_filter($frame['canvas']['images'] ?? [],
         static fn(array $image): bool => str_starts_with($image['id'], 'command-echo-')));
     $body = static fn(array $frame): ?array => array_find($frame['canvas']['images'] ?? [],
         static fn(array $image): bool => $image['asset'] === 'Graphics/Flash.png' && str_starts_with($image['id'], 'combatant-'));
+    $target = array_find($strike['canvas']['images'], static fn(array $image): bool => $image['asset'] === 'Graphics/ContactEnemy.png');
+    expect($target)->not->toBeNull()
+        ->and($body($strike)['destination']['x'] < $target['destination']['x'])->toBe($movement === 'flash-step-past-target');
     expect($advance['phases']['advance'])->toBe(['start' => 100, 'length' => 15])
-        ->and($advance['diagnostics'])->toBe([])
+        ->and($advance['diagnostics'])->toBe($movement === 'flash-step-past-target' ? [$otherTargetDiagnostic] : [])
         ->and($echoes($advance))->toHaveCount(2)
         ->and($body($advance)['sourceRect']['x'])->toBe(32)
         ->and($strike['frame'])->toBe(115)
@@ -524,7 +618,7 @@ it('previews the saved flash step and its action cells through the shared sessio
         ->and($terminal['phases'])->not->toHaveKey('guard')
         ->and($terminal['canvas'])->toBeNull()
         ->and($session->listUnsavedChanges())->toBe([]);
-});
+})->with([['flash-step', false], ['flash-step-past-target', false], ['flash-step-past-target', true]]);
 
 it('saves a captured target-group contact rail and previews it only with strip support', function () {
     $root = effectBattlePreviewProject();
@@ -977,6 +1071,46 @@ PHP_SOURCE);
 
     return $root;
 }
+
+it('edits beam and projectile modes independently of the route and preserves them through save and undo', function () {
+    $root = clippedBeamBattleProject();
+    $path = $root . '/assets/Animations/lance-beam/lance-beam.timeline.php';
+    $session = EditorSession::open($root);
+    $index = findEffectIndex($session, 'lance-beam');
+    $category = 'cutscenes/effect';
+    $frame = $session->describeCutsceneTimeline($category, $index)['tracks'][1]['art']['pivotKey']['frame'];
+    $row = static fn(string $field): ?array => array_find($session->readDatabaseRecord($category, $index, $frame)['rows'],
+        static fn(array $entry): bool => ($entry['key']['field'] ?? null) === $field);
+    $change = static fn(string $field, string $value): bool =>
+        $session->applyDatabaseRecord($category, $index, $row('track1Flight' . $field)['key'], $value)['changed'];
+    $flight = static fn(): array => (require $path)['tracks'][1]['flight'];
+
+    expect($row('track1Flightmode')['value'] ?? null)->toBe('beam')
+        ->and($row('track2Flightmode'))->toBeNull()
+        ->and($change('mode', 'projectile'))->toBeTrue();
+    $session->undo();
+    expect($row('track1Flightmode')['value'])->toBe('beam');
+    $session->redo();
+    expect($session->saveAll()['failures'])->toBe([])
+        ->and($flight())->toMatchArray(['mode' => 'projectile', 'route' => 'straight', 'fallback' => 'horizontal-exit']);
+    expect($change('mode', ''))->toBeTrue()
+        ->and($session->saveAll()['failures'])->toBe([])
+        ->and($flight())->not->toHaveKey('mode');
+
+    expect($change('fallback', ''))->toBeTrue()
+        ->and($change('route', 'horizontal-exit'))->toBeTrue()
+        ->and($change('mode', 'beam'))->toBeTrue()
+        ->and($session->saveAll()['failures'])->toBe([])
+        ->and($flight())->toMatchArray(['mode' => 'beam', 'route' => 'horizontal-exit', 'tipX' => .5])
+        ->and($flight())->not->toHaveKey('fallback');
+    $reopened = EditorSession::open($root);
+    $preview = $reopened->readEffectBattlePreview(findEffectIndex($reopened, 'lance-beam'), 0,
+        authoredFrame: 1, imageRotation: true, clipOpacity: true, imageFlip: true, imageAlphaFlip: true, imageTone: true);
+    $beam = array_find($preview['canvas']['images'], static fn(array $image): bool => $image['asset'] === 'Graphics/Effects/lance-beam.png');
+    expect($preview['diagnostics'])->toBe([])
+        ->and($beam)->not->toBeNull()
+        ->and($beam['rotation'] ?? 0.0)->toEqual(0);
+});
 
 it('clips a captured beam only for a canvas that clips images, the one flag that negotiates clipped images', function () {
     $session = EditorSession::open(clippedBeamBattleProject());

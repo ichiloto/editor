@@ -6,6 +6,7 @@ namespace Ichiloto\Editor;
 
 use Closure;
 use Ichiloto\Engine\Battle\Presentation\BattlerConditions;
+use Ichiloto\Engine\Entities\Inventory\InventoryIcon;
 use Ichiloto\Engine\Field\MapCategoryCatalog;
 use Ichiloto\Engine\Rendering\Sprites\PngAssetPreflight;
 use Ichiloto\Engine\UI\Presentation\MapAtlasPresentation;
@@ -18,7 +19,7 @@ use Ichiloto\Engine\UI\Presentation\MenuPresentationCatalog;
  * (Engine MenuPresentationCatalog). Its settings are edited by path like config.php's. It offers the minimap atlas
  * and the icon bindings: every role the catalogue binds, every atlas marker role the Engine draws (the player,
  * each landmark kind, each place category, the project's own included), and every state badge role (each project
- * state's own and its pending badge's), each an image or none. The palette, frames
+ * state's own and its pending badge's), and inventory item and equipment roles, each an image or none. The palette, frames
  * and other groups join it as the Engine exposes their rules. Defaults and the values the Engine accepts are the
  * Engine's own, read from its theme types, never restated here.
  */
@@ -35,11 +36,14 @@ final class MenuPresentationSettings extends ProjectSettingsFile
     private const string UNBOUND_MARKER = '(Engine pictogram)';
     /** What a state badge the theme leaves unbound shows ({@see BattlerConditions::listStateIconRoles()}). */
     private const string UNBOUND_STATE = '(state icon or label)';
+    private const string UNBOUND_INVENTORY = '(item symbol)';
 
     /** @var (Closure(): MapCategoryCatalog)|null The project's place categories, unsaved edits included. */
     private ?Closure $categories = null;
     /** @var (Closure(): list<string>)|null The project's state ids, unsaved edits included. */
     private ?Closure $stateIds = null;
+    /** @var (Closure(): list<string>)|null The project's item ids, unsaved edits included. */
+    private ?Closure $itemIds = null;
 
     public function __construct(string $projectRoot)
     {
@@ -68,6 +72,12 @@ final class MenuPresentationSettings extends ProjectSettingsFile
         $this->stateIds = $stateIds;
     }
 
+    /** @param Closure(): list<string> $itemIds */
+    public function useItemIds(Closure $itemIds): void
+    {
+        $this->itemIds = $itemIds;
+    }
+
     /**
      * Every atlas setting with the default the Engine's MapAtlasTheme reads when the catalog leaves it out, every
      * atlas marker role, which shows the Engine's own pictogram until the theme binds an image, and every state
@@ -85,6 +95,12 @@ final class MenuPresentationSettings extends ProjectSettingsFile
         }
         foreach (BattlerConditions::listStateIconRoles($this->stateIds === null ? [] : ($this->stateIds)()) as $role) {
             $settings[self::ICONS . '.' . $role] = ['default' => null, 'unbound' => self::UNBOUND_STATE];
+        }
+
+        if (class_exists(InventoryIcon::class)) {
+            foreach (InventoryIcon::listRoles($this->itemIds === null ? [] : ($this->itemIds)()) as $role) {
+                $settings[self::ICONS . '.' . $role] = ['default' => null, 'unbound' => self::UNBOUND_INVENTORY];
+            }
         }
 
         return $settings;
@@ -110,7 +126,7 @@ final class MenuPresentationSettings extends ProjectSettingsFile
 
     /**
      * The semantic icon roles the theme offers, as this file holds them, unsaved edits included: every role it
-     * binds, every atlas marker role the Engine draws and every state badge role. A world power or Super Move
+     * binds, every atlas marker, state badge and inventory icon role the Engine draws. A world power or Super Move
      * technique names one of these.
      *
      * @return list<string>

@@ -20,12 +20,23 @@ function findSummonArt(array $frame): ?array
 }
 
 it('previews a summon cast by the battle test party at its troop, for both renderers, seeking freely', function () {
-    $session = EditorSession::open(summonBattlePreviewProject());
+    $root = summonBattlePreviewProject();
+    writeTilesetTestPng($root . '/assets/Graphics/Summons/Walk.png', 16, 8);
+    $path = $root . '/assets/Data/Presentation/battlers.php';
+    $bindings = is_file($path) ? require $path : [];
+    $bindings['actors']['Kaelion']['poses']['walk'] = ['image' => 'Graphics/Summons/Walk.png', 'columns' => 2,
+        'frames' => [0, 1], 'loop' => false];
+    file_put_contents($path, '<?php return ' . var_export($bindings, true) . ';');
+    $session = EditorSession::open($root);
     $first = $session->readSummonBattlePreview(0, 0);
     $target = $first['phases']['target']['start'] + 1;
     $atTarget = $session->readSummonBattlePreview(0, $target);
 
     expect($first)->toMatchArray(['caster' => 'Kaelion', 'troop' => 'Pair', 'fps' => 120])
+        ->and($first['phase'])->toBe('advance')
+        ->and(array_column($first['canvas']['images'], 'asset'))->toContain('Graphics/Summons/Walk.png')
+        ->and(array_column($session->readSummonBattlePreview(0, 0, reducedMotion: true)['canvas']['images'], 'asset'))
+        ->not->toContain('Graphics/Summons/Walk.png')
         ->and($first['targets'])->not->toBe([])
         ->and($first['totalFrames'])->toBeGreaterThan($target)
         ->and($atTarget['phase'])->toBe('target')

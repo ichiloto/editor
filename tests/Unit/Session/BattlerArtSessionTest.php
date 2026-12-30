@@ -213,15 +213,15 @@ it('authors movement roles through the existing shared role picker and binding w
     setBattlerRow($session, $index, 'artwork.image', 'Graphics/Enemies/Bat.png');
     $heading = array_find($session->readDatabaseRecord('battler_enemies', $index)['rows'], static fn(array $row): bool => ($row['listHeading'] ?? false) === true);
     $session->addDatabaseItem('battler_enemies', $index, $heading['key'], true);
-    expect(readBattlerRow($session, $index, 'pose0Role')['options'])->toContain('move', 'return');
+    expect(readBattlerRow($session, $index, 'pose0Role')['options'])->toContain('move', 'return', 'walk', 'walk-return');
     setBattlerRow($session, $index, 'pose0Role', $role);
     setBattlerRow($session, $index, 'pose0Image', 'Graphics/Enemies/BatAttack.png');
-    if ($role === 'return') { setBattlerRow($session, $index, 'pose0Loop', 'false'); }
+    if ($role !== 'move') { setBattlerRow($session, $index, 'pose0Loop', 'false'); }
     $session->saveDatabase('battler_enemies');
     $pose = BattlerBindings::load($root . '/assets')->enemyPoses['Regular Bat']->getPose(
         \Ichiloto\Engine\Battle\Presentation\BattlePoseRole::from($role));
     expect($pose->asset)->toBe('Graphics/Enemies/BatAttack.png')->and($pose->loop)->toBe($role === 'move');
-})->with(['move', 'return']);
+})->with(['move', 'return', 'walk', 'walk-return']);
 
 it('round trips contact points and signed body-unit pose reach with undo and save refusal', function () {
     $root = battlerArtProject();
